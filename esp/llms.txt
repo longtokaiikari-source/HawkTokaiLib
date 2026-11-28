@@ -5,6 +5,7 @@
 - Library.ESP.GlobalConfig: IgnoreCharacter, Rainbow, Billboards, Distance, Highlighters, Tracers, Arrows, Boxes2D, Boxes3D, Skeleton, Health, Font.
 - Library.ESP.Players (Enabled, HideTeammates, AllyColor) and Library.ESP.Settings (the template), with Library.ESP:ApplyTemplate().
 - Library.ESP:AttachPreview(viewportHandle) draws over a Tab:Viewport. Library.ESP:Build(tab, window) makes the ESP tab.
+- ESP.Adapter, optional hooks: Health(model, object) -> current, max; Alive(player, character) -> bool (players only); IsAlly(player) -> bool; TeamOf(player) -> name, Color3; Bounds(model) -> CFrame, Vector3; Ignored() -> {Instance}. Each is optional: missing, erroring or wrong-typed results fall back to the default. NPC actor: object.Actor = actor after ESP:Add, never in settings (settings are copied). Dead NPC: object:Destroy().
 - tests/esp_test.lua: plain Lua 5.3+ test of ESP.luau against a Roblox API mock. Geometry, rules, components and cleanup only, no rendering.
 - Name above the 2D box, distance below it; GlobalConfig.Meters (default on, studs x 0.28) and GlobalConfig.DynamicText (default on) scale the text with the box.
 - Visible check: GlobalConfig.VisibleCheck (colours: VisibleColor, HiddenColor), GlobalConfig.VisibleOnly (hides the hidden). Ray from camera to head.

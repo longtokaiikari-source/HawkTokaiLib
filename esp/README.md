@@ -49,6 +49,31 @@ The Players page has a Show dead option (dead players in grey) and a Nearest pla
 
 The ESP lives in its own file, `ESP.luau`. The library does not load it by itself: load it once, the way the top of this readme shows, before you use `Library.ESP` (`Example_ESP.luau` does). The URL in that snippet points at `ESP.luau` at the root of the HawkTokaiLib repository, so push `ESP.luau` there next to `Source.luau`, or change the URL if you host it elsewhere.
 
+### Adapter: the game's own health, teams and bounds
+
+Most games need nothing here. A game that keeps its health, teams or characters where the defaults do not look can set `Library.ESP.Adapter` to a table of hooks. Every hook is optional. A hook that is missing, errors, or returns the wrong type falls back to the default.
+
+- `Health(model, object)` returns `current, maximum`. `maximum` can be nil; the bar then uses the highest health seen.
+- `Alive(player, character)` returns a boolean. Players only.
+- `IsAlly(player)` returns a boolean. It sets the ally colour and Hide teammates.
+- `TeamOf(player)` returns the team's name and a `Color3` (or nil). It feeds the team colours and the team name.
+- `Bounds(model)` returns a `CFrame` and a `Vector3` size for the box.
+- `Ignored()` returns a list of instances the visible check ignores. It runs on every check, so keep it short.
+
+For an NPC or a zombie, set the game's record on the object after it is made, never in the settings: `local object = ESP:Add({ Model = character, Name = "Zombie", Health = { Enabled = true } })`, then `object.Actor = actor`. The settings are copied when the object is made, so an actor kept there is a snapshot and its health never changes. A dead player is hidden unless Show dead is on, but a dead NPC is not: call `object:Destroy()` when it dies.
+
+```lua
+local ESP = Library.ESP
+ESP.Adapter = {
+	Health = function(model, object)
+		local actor = object and object.Actor
+		if actor and type(actor.Health) == "number" then
+			return actor.Health, actor.MaxHealth
+		end
+	end,
+}
+```
+
 ### Testing without Roblox
 
 `tests/backdrop_test.lua` checks that the backdrop's light goes out with the Backdrop Tint. Run it the same way: `lua tests/backdrop_test.lua` from the project folder.

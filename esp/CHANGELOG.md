@@ -11,6 +11,8 @@
 
 ### Added
 
+- **ESP adapter**: `Library.ESP.Adapter` lets a game give its own health (`Health`), alive state (`Alive`), allies (`IsAlly`), team (`TeamOf`), bounding box (`Bounds`) and ignore list (`Ignored`). Each hook is optional; one that errors or returns the wrong type falls back to the default. The adapter section of `esp/README.md` has the details.
+
 - **Joint skeleton**: the skeleton is drawn from the `Motor6D` joints of any model whose Humanoid rig does not match the named R15 or R6 parts, so custom rigs and NPCs without a Humanoid get bones too.
 
 - **ESP speed**: the Names page has a Speed toggle (`GlobalConfig.Speed`) that adds each player's horizontal speed beside its distance, in m/s, or st/s with Meters off. Falling does not count; off by default.
@@ -53,6 +55,8 @@
 - **ESP is in ESP.luau, its own file**: `Library.ESP = loadstring(game:HttpGet("https://raw.githubusercontent.com/longtokaiikari-source/HawkTokaiLib/refs/heads/main/ESP.luau"))()(Library)` loads it after the library. Nothing loads it by itself.
 
 ### Fixed
+
+- **ESP settings that refer to themselves**: a table in the settings that refers back to itself no longer makes `ESP:Add` fail with a stack overflow.
 
 - **ESP wall check** no longer decides from the head alone, which kept a player red while a hand or a foot was showing.
 - **ESP tracer and highlight dropdowns** show the choice that is stored, not a fixed one.
