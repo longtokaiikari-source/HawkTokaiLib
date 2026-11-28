@@ -12,6 +12,8 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 
 ### Added
 
+- **ESP adapter**: `Library.ESP.Adapter` lets a game give its own health (`Health`), alive state (`Alive`), allies (`IsAlly`), team (`TeamOf`), bounding box (`Bounds`) and ignore list (`Ignored`). Each hook is optional; one that errors or returns the wrong type falls back to the default. The adapter section of `esp/README.md` has the details.
+
 - **One interface at a time**: running the library again unloads the copy already on screen first, so the new copy replaces it instead of a second interface appearing beside it. `Library:Destroy()` (also `Library:Unload()`) runs once, sets `Library.Unloaded`, and takes the ESP of that copy with it.
 - **Preview figure**: when the game gives no model to preview, the 3D preview shows a built-in figure with joints and its skeleton, instead of an empty box.
 - **Joint skeleton**: the ESP skeleton draws any rig that joins its parts with `Motor6D`, so custom rigs and NPCs without a Humanoid get bones too.
@@ -74,6 +76,8 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **Execs**: the count on the home card is read again on every stats tick, so a run from another session shows up.
 
 ### Fixed
+
+- **ESP settings that refer to themselves**: a table in the settings that refers back to itself no longer makes `ESP:Add` fail with a stack overflow.
 
 - **Console clean-up**: a stand-in run of the example in a minimal and a full executor found no errors. Expected fallbacks no longer print: a missing icon warns once per name, an executor without file functions stays quiet about custom fonts and the egg, an empty font name means the default font, a character whose rig cannot be read shows nothing. The unload trace lines used for diagnosis are removed.
 - **Example**: the ESP tab builds inside a protected call, so an error in the ESP cannot take the Settings tab or the Unload button with it.

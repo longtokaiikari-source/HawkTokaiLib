@@ -111,13 +111,19 @@ do
 	}
 
 	-- // Helpers // --
-	function P.Copy(value)
+	-- A table that refers back to itself (directly or through others) is copied once, so the copy does not recurse forever.
+	function P.Copy(value, seen)
 		if typeof(value) ~= "table" then
 			return value
 		end
+		seen = seen or {}
+		if seen[value] then
+			return seen[value]
+		end
 		local out = {}
+		seen[value] = out
 		for key, item in value do
-			out[key] = P.Copy(item)
+			out[key] = P.Copy(item, seen)
 		end
 		return out
 	end
@@ -289,13 +295,7 @@ do
 
 	-- The eight corners of the model's bounding box.
 	function P.Corners(scene, model)
-		local cframe, size
-		if model:IsA("Model") then
-			local ok, boxCf, boxSize = pcall(model.GetBoundingBox, model)
-			if ok then
-				cframe, size = boxCf, boxSize
-			end
-		end
+		local cframe, size = P.BoundsOf(model)
 		if not (cframe and size) then
 			local primary = P.PrimaryPart(model)
 			if primary and primary:IsA("BasePart") then
@@ -439,6 +439,79 @@ do
 	-- The colour a part of the ESP is drawn in. With the visible check on, a character you can see and one behind a
 	-- wall are drawn in two colours. Otherwise a friend has the friend colour (when Friend colours is on), then a player
 	-- on a team has the team's colour (when Team colours is on), and anyone else has the colour given.
+	-- Adapter helpers: the game's hook (ESP.Adapter.X) is asked first; the default is used when the hook is missing or fails.
+	function P.AliveOf(player, character)
+		local hook = ESP.Adapter and ESP.Adapter.Alive
+		if hook then
+			local ok, alive = pcall(hook, player, character)
+			if ok and type(alive) == "boolean" then
+				return alive
+			end
+		end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		return humanoid ~= nil and humanoid.Health > 0
+	end
+	
+	function P.IsAllyOf(player)
+		local hook = ESP.Adapter and ESP.Adapter.IsAlly
+		if hook then
+			local ok, ally = pcall(hook, player)
+			if ok and type(ally) == "boolean" then
+				return ally
+			end
+		end
+		local localPlayer = Players.LocalPlayer
+		return player.Team ~= nil and player.Team == localPlayer.Team
+	end
+	
+	function P.TeamOf(player)
+		local hook = ESP.Adapter and ESP.Adapter.TeamOf
+		if hook then
+			local ok, name, colour = pcall(hook, player)
+			if ok and (colour == nil or typeof(colour) == "Color3") then
+				return name, colour
+			end
+		end
+		local team = player.Team
+		if team then
+			return team.Name, team.TeamColor and team.TeamColor.Color or nil
+		end
+		return nil, nil
+	end
+	
+	function P.BoundsOf(model)
+		local hook = ESP.Adapter and ESP.Adapter.Bounds
+		if hook then
+			local ok, cframe, size = pcall(hook, model)
+			if ok and typeof(cframe) == "CFrame" and typeof(size) == "Vector3" then
+				return cframe, size
+			end
+		end
+		if model:IsA("Model") then
+			local ok, cframe, size = pcall(model.GetBoundingBox, model)
+			if ok then
+				return cframe, size
+			end
+		end
+		return nil, nil
+	end
+	
+	function P.IgnoredByAdapter()
+		local out = {}
+		local hook = ESP.Adapter and ESP.Adapter.Ignored
+		if hook then
+			local ok, list = pcall(hook)
+			if ok and type(list) == "table" then
+				for _, instance in list do
+					if typeof(instance) == "Instance" then
+						table.insert(out, instance)
+					end
+				end
+			end
+		end
+		return out
+	end
+	
 	function P.Tint(object, color)
 		local gc = ESP.GlobalConfig
 		if gc.VisibleCheck == true and object._Visible ~= nil then
@@ -452,8 +525,11 @@ do
 			if gc.FriendColours == true and object._Friend == true then
 				return gc.FriendColor
 			end
-			if gc.TeamColours == true and player.Team and player.Team.TeamColor then
-				return player.Team.TeamColor.Color
+			if gc.TeamColours == true then
+				local _, teamColour = P.TeamOf(player)
+				if teamColour then
+					return teamColour
+				end
 			end
 		end
 		return color
@@ -587,8 +663,9 @@ do
 			name.TextTransparency = fade
 			distance.TextTransparency = fade
 			local label = P.DisplayName(object)
-			if ESP.GlobalConfig.TeamName == true and object._Player and object._Player.Team then
-				label = label .. " [" .. tostring(object._Player.Team.Name) .. "]"
+			local teamName = ESP.GlobalConfig.TeamName == true and object._Player and (P.TeamOf(object._Player))
+			if teamName then
+				label = label .. " [" .. tostring(teamName) .. "]"
 			end
 			if ESP.GlobalConfig.ShowTool == true and settings.Model then
 				local tool = settings.Model:FindFirstChildOfClass("Tool")
@@ -631,8 +708,8 @@ do
 		if kind == "sphereadornment" or kind == "cylinderadornment" or kind == "adornment" then
 			local size = Vector3.new(4, 4, 4)
 			if model:IsA("Model") then
-				local ok, _, boxSize = pcall(model.GetBoundingBox, model)
-				if ok and boxSize then
+				local _, boxSize = P.BoundsOf(model)
+				if boxSize then
 					size = boxSize
 				end
 			elseif model:IsA("BasePart") then
@@ -1161,6 +1238,21 @@ do
 		return nil
 	end
 	function P.HealthOf(model, object)
+		local hook = ESP.Adapter and ESP.Adapter.Health
+		if hook and model ~= nil then
+			local ok, current, maximum = pcall(hook, model, object)
+			if ok and type(current) == "number" and current == current then
+				if type(maximum) ~= "number" or maximum <= 0 then
+					if object then
+						object._maxSeen = math.max(object._maxSeen or 0, current, 1)
+						maximum = object._maxSeen
+					else
+						maximum = math.max(current, 1)
+					end
+				end
+				return current, maximum
+			end
+		end
 		if model == nil then
 			return nil
 		end
@@ -1352,6 +1444,9 @@ do
 			end
 		end
 		table.insert(list, model)
+		for _, instance in P.IgnoredByAdapter() do
+			table.insert(list, instance)
+		end
 		return list
 	end
 	-- Whether a ray that hit something is stopped by it. A part that cannot collide does not stop it, nor does a part
@@ -1845,9 +1940,8 @@ do
 					object._Player = player
 				end
 				if object then
-					local humanoid = character:FindFirstChildOfClass("Humanoid")
-					local alive = humanoid ~= nil and humanoid.Health > 0
-					local teammate = player.Team ~= nil and player.Team == localPlayer.Team
+					local alive = P.AliveOf(player, character)
+					local teammate = P.IsAllyOf(player)
 					local shownDead = ESP.GlobalConfig.ShowDead == true and not alive
 					object.CurrentSettings.Visible = config.Enabled == true and (alive or shownDead) and not (config.HideTeammates == true and teammate)
 					if shownDead then
