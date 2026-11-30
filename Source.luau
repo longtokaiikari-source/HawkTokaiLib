@@ -64,6 +64,15 @@ local function finishElement(tab, opts, element, frame, kind)
     local searchText = opts.Name or opts.Text or opts.Title
     element._searchName = type(searchText) == "string" and searchText or ""
     element._searchKey = string.lower(element._searchName)
+    -- A control with a value gets the right-click menu (Reset to default, Copy value). Its default is the value it
+    -- has when it is finished.
+    if window and window._valueElements and frame and element.Get and element.Set then
+        local okGet, default = pcall(element.Get, element)
+        if okGet then
+            element._defaultValue = default
+        end
+        table.insert(window._valueElements, element)
+    end
     if tab and tab._items then
         table.insert(tab._items, element)
     end
@@ -7471,6 +7480,8 @@ function Library.Window(_, opts)
         _connections = {},
         _controls = {},
         _inputListeners = { Began = {}, Changed = {}, Ended = {}, Render = {} },
+        _valueElements = {},
+        _blurSize = 0,
         _frameSteps = {},
         _destroyed = false,
         _identity = { Names = {}, Avatars = {} },
@@ -7933,6 +7944,10 @@ function Library.Window(_, opts)
     if opts.Backdrop ~= false then
         self:_buildBackdrop(type(opts.Backdrop) == "table" and opts.Backdrop or {})
     end
+    self:_setupValueMenu()
+    if opts.Blur then
+        self:SetBlur(opts.Blur)
+    end
     self._introDone = false
 
     table.insert(Library.Windows, self)
@@ -8075,6 +8090,246 @@ local function isShown(object, stopAt, point)
         child = parent
     end
     return true
+end
+
+-- Equal values for the menu: tables are equal when they hold the same entries.
+local function equalValues(a, b)
+    if type(a) == "table" and type(b) == "table" then
+        for key, value in pairs(a) do
+            if b[key] ~= value then
+                return false
+            end
+        end
+        for key in pairs(b) do
+            if a[key] == nil then
+                return false
+            end
+        end
+        return true
+    end
+    return a == b
+end
+
+local function shallowCopy(value)
+    if type(value) ~= "table" then
+        return value
+    end
+    local out = {}
+    for key, item in pairs(value) do
+        out[key] = item
+    end
+    return out
+end
+
+-- Text for "Copy value": a colour as #RRGGBB, a list as its items separated by commas.
+local function valueText(value)
+    if value == nil then
+        return ""
+    end
+    if typeof(value) == "Color3" then
+        return string.format("#%02X%02X%02X", math.floor(value.R * 255 + 0.5), math.floor(value.G * 255 + 0.5), math.floor(value.B * 255 + 0.5))
+    end
+    if type(value) == "table" then
+        local pieces = {}
+        for _, item in ipairs(value) do
+            table.insert(pieces, tostring(item))
+        end
+        return table.concat(pieces, ", ")
+    end
+    return tostring(value)
+end
+
+-- Background blur: a BlurEffect on the camera blurs the 3D world behind the window. It eases in when the window opens,
+-- eases out when it closes or is minimised, and is removed with the window. Blur = true uses 12.
+function Window:SetBlur(size)
+    if size == true then
+        size = 12
+    end
+    size = tonumber(size) or 0
+    self._blurSize = math.min(math.max(size, 0), 56)
+    if self._blurSize > 0 and not self._blur then
+        local camera = game:GetService("Workspace").CurrentCamera
+        if camera then
+            self._blur = create("BlurEffect", { Size = 0, Parent = camera })
+        end
+    end
+    self:_refreshBlur()
+end
+
+function Window:_refreshBlur()
+    -- the window only counts as open once its intro is done; before that it is not on screen yet
+    local windowOpen = self._introDone == true and self.Open == true and not self.Minimized and not self._destroyed
+    if not windowOpen then
+        self:_closeValueMenu()
+    end
+    local blur = self._blur
+    if blur then
+        tween(blur, { Size = windowOpen and self._blurSize or 0 }, 0.3, Enum.EasingStyle.Quint)
+    end
+end
+
+-- Right-click a control that has a value (or hold on it on a touch screen) to open a small menu over it: Reset to
+-- default and Copy value. One listener per window reads the pointer, so no control has to change to take the input.
+function Window:_setupValueMenu()
+    self:_listen("Began", function(input)
+        if self._destroyed or self._dialog or not self.Open or self.Minimized then
+            return
+        end
+        local kind = input.UserInputType
+        if self._valueMenu and self._valueMenu.Visible and (kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch) then
+            if not pointInside(Vector2.new(input.Position.X, input.Position.Y), self._valueMenu) then
+                self:_closeValueMenu()
+            end
+        end
+        if kind == Enum.UserInputType.MouseButton2 then
+            local point = Vector2.new(input.Position.X, input.Position.Y)
+            local element = self:_valueAt(point)
+            if element then
+                self:_openValueMenu(element, point)
+            end
+        elseif kind == Enum.UserInputType.Touch then
+            local start = input.Position
+            local element = self:_valueAt(Vector2.new(start.X, start.Y))
+            if element then
+                local held = true
+                local watching, watch = pcall(function()
+                    return input.Changed:Connect(function()
+                        if input.UserInputState == Enum.UserInputState.End or input.UserInputState == Enum.UserInputState.Cancel then
+                            held = false
+                        end
+                    end)
+                end)
+                task.delay(0.5, function()
+                    if watching and watch then
+                        pcall(function()
+                            watch:Disconnect()
+                        end)
+                    end
+                    -- a drag (a slider, a scroll) moves the finger; only a press that stays put opens the menu
+                    if held and not self._destroyed and (input.Position - start).Magnitude < 12 then
+                        local now = input.Position
+                        self:_openValueMenu(element, Vector2.new(now.X, now.Y))
+                    end
+                end)
+            end
+        end
+    end)
+end
+
+-- The control under a point: the topmost one that is shown and not clipped away.
+function Window:_valueAt(point)
+    local found = nil
+    local list = self._valueElements or {}
+    for index = #list, 1, -1 do
+        local element = list[index]
+        local frame = element._frame
+        if element._destroyed or not frame or frame.Parent == nil then
+            table.remove(list, index)
+        elseif not found and element:_isShown() and pointInside(point, frame) and isShown(frame, self.Body, point) then
+            found = element
+        end
+    end
+    return found
+end
+
+function Window:_valueMenuCard()
+    if self._valueMenu then
+        return self._valueMenu
+    end
+    local card = create("Frame", {
+        Name = "ValueMenu",
+        Size = UDim2.fromOffset(172, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Theme.Surface2,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 58,
+        Parent = self.Gui,
+    })
+    corner(card, UDim.new(0, 8))
+    stroke(card, Theme.Stroke)
+    padding(card, 4, 4, 4, 4)
+    create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = card })
+    local function item(order, text, onClick)
+        local button = create("TextButton", {
+            Name = text,
+            LayoutOrder = order,
+            Size = UDim2.new(1, 0, 0, 28),
+            BackgroundColor3 = Theme.Surface3,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Text = text,
+            TextSize = 13,
+            FontFace = Fonts.Regular,
+            TextColor3 = Theme.Text,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 59,
+            Parent = card,
+        })
+        corner(button, UDim.new(0, 6))
+        padding(button, 8, 8, 0, 0)
+        button.MouseEnter:Connect(function()
+            tween(button, { BackgroundTransparency = 0 }, 0.15)
+        end)
+        button.MouseLeave:Connect(function()
+            tween(button, { BackgroundTransparency = 1 }, 0.2)
+        end)
+        button.MouseButton1Click:Connect(onClick)
+        return button
+    end
+    self._valueItems = {
+        reset = item(1, "Reset to default", function()
+            local element = self._valueMenuTarget
+            self:_closeValueMenu()
+            if element and not element._destroyed and element._defaultValue ~= nil then
+                pcall(element.Set, element, shallowCopy(element._defaultValue))
+            end
+        end),
+        copy = item(2, "Copy value", function()
+            local element = self._valueMenuTarget
+            self:_closeValueMenu()
+            if not element then
+                return
+            end
+            local okGet, current = pcall(element.Get, element)
+            local text = okGet and valueText(current) or ""
+            if type(setclipboard) == "function" then
+                pcall(setclipboard, text)
+                local shown = #text > 60 and (string.sub(text, 1, 57) .. "...") or text
+                self:Notify({ Title = "Copied", Content = shown ~= "" and shown or "(empty)", Duration = 2 })
+            else
+                self:Notify({ Title = "Clipboard unavailable", Content = "This executor cannot copy text.", Type = "Error", Duration = 3 })
+            end
+        end),
+    }
+    self._valueMenu = card
+    return card
+end
+
+function Window:_openValueMenu(element, point)
+    if self._destroyed or not self.Open or self.Minimized or element._destroyed then
+        return
+    end
+    local card = self:_valueMenuCard()
+    local okGet, current = pcall(element.Get, element)
+    local default = element._defaultValue
+    self._valueMenuTarget = element
+    local canReset = default ~= nil and not (okGet and equalValues(current, default))
+    self._valueItems.reset.Visible = canReset
+    local height = (canReset and 2 or 1) * 30 + 8
+    local gui = self.Gui
+    local x = math.max(4, math.min(point.X - gui.AbsolutePosition.X, gui.AbsoluteSize.X - 172 - 4))
+    local y = math.max(4, math.min(point.Y - gui.AbsolutePosition.Y, gui.AbsoluteSize.Y - height - 4))
+    card.Position = UDim2.fromOffset(x, y)
+    card.Visible = true
+end
+
+function Window:_closeValueMenu()
+    self._valueMenuTarget = nil
+    if self._valueMenu then
+        self._valueMenu.Visible = false
+    end
 end
 
 function Window:_refreshControls()
@@ -8746,7 +9001,9 @@ function Window:_playIntro(morph)
         return
     end
     self._introDone = true
+    self:_refreshBlur()
     self:_refreshBackdrop(true)
+    self:_refreshBlur()
     task.delay(0.4, function()
         self:_refreshToggleButton()
     end)
@@ -13395,6 +13652,21 @@ function Tab:_mediaCard(opts, defaultHeight, options)
         ScaleType = Enum.ScaleType.Fit,
         Parent = media,
     })
+    -- The line shown in the empty state, under the placeholder icon.
+    local emptyLabel = create("TextLabel", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0.5, 18),
+        Size = UDim2.new(1, -24, 0, 16),
+        BackgroundTransparency = 1,
+        Text = "No model to preview",
+        TextSize = 12,
+        FontFace = Fonts.Regular,
+        TextColor3 = Theme.Muted,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Visible = false,
+        Parent = media,
+    })
     -- A caption over the bottom of the picture, on a dark fade.
     local captionHolder = create("Frame", {
         AnchorPoint = Vector2.new(0, 1),
@@ -13433,6 +13705,7 @@ function Tab:_mediaCard(opts, defaultHeight, options)
         Stroke = frameStroke,
         Media = media,
         Placeholder = placeholder,
+        Empty = emptyLabel,
         Title = title,
         Desc = descLabel,
         SetCaption = setCaption,
@@ -13775,49 +14048,13 @@ function Tab:Viewport(opts)
     end
 
     -- Yields while waiting for a character to spawn.
-    -- A plain figure built from parts, shown when the game gives no model to preview.
-    local function dummyRig()
-        local model = Instance.new("Model")
-        model.Name = "PreviewFigure"
-        local function piece(name, size, offset, color)
-            local part = Instance.new("Part")
-            part.Name = name
-            part.Size = size
-            part.CFrame = CFrame.new(offset)
-            part.Anchored = true
-            part.CanCollide = false
-            part.Color = color
-            part.Material = Enum.Material.SmoothPlastic
-            part.Parent = model
-            return part
+    -- The empty state: nothing to render, so the picture fades out, the placeholder icon shows and the line says why.
+    local function setEmpty(on)
+        parts.Empty.Visible = on
+        if on then
+            tween(viewport, { ImageTransparency = 1 }, 0.2)
+            tween(parts.Placeholder, { ImageTransparency = 0.3 }, 0.2)
         end
-        local body = Color3.fromRGB(70, 90, 140)
-        local skin = Color3.fromRGB(230, 200, 170)
-        local root = piece("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 0, 0), body)
-        local head = piece("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 1.6, 0), skin)
-        local upper = piece("UpperTorso", Vector3.new(2, 1.2, 1), Vector3.new(0, 0.6, 0), body)
-        local lower = piece("LowerTorso", Vector3.new(2, 0.8, 1), Vector3.new(0, -0.2, 0), body)
-        local leftArm = piece("LeftUpperArm", Vector3.new(0.8, 1.6, 0.8), Vector3.new(-1.4, 0.6, 0), skin)
-        local rightArm = piece("RightUpperArm", Vector3.new(0.8, 1.6, 0.8), Vector3.new(1.4, 0.6, 0), skin)
-        local leftLeg = piece("LeftUpperLeg", Vector3.new(0.9, 1.6, 0.9), Vector3.new(-0.5, -1.8, 0), body)
-        local rightLeg = piece("RightUpperLeg", Vector3.new(0.9, 1.6, 0.9), Vector3.new(0.5, -1.8, 0), body)
-        -- joints join the parts, so the preview's skeleton is drawn from them like any other rig
-        local function joint(a, b)
-            local motor = Instance.new("Motor6D")
-            motor.Name = b.Name
-            motor.Part0 = a
-            motor.Part1 = b
-            motor.Parent = a
-        end
-        joint(root, upper)
-        joint(upper, lower)
-        joint(upper, head)
-        joint(upper, leftArm)
-        joint(upper, rightArm)
-        joint(root, leftLeg)
-        joint(root, rightLeg)
-        model.PrimaryPart = root
-        return model
     end
 
     function handle:SetModel(value)
@@ -13834,8 +14071,7 @@ function Tab:Viewport(opts)
             shadowPart = nil
         end
         if value == nil then
-            tween(viewport, { ImageTransparency = 1 }, 0.2)
-            tween(parts.Placeholder, { ImageTransparency = 0.3 }, 0.2)
+            setEmpty(true)
             return true
         end
         local instance = resolve(value)
@@ -13843,8 +14079,9 @@ function Tab:Viewport(opts)
             return false, "replaced by a newer model"
         end
         if not instance then
-            -- nothing to show from the game: the built-in figure stands in, so the preview is never empty
-            instance = dummyRig()
+            -- nothing the game can show: the preview stays empty and says so
+            setEmpty(true)
+            return false, "no model to show"
         end
         local copy = prepare(instance)
         if not copy then
@@ -13857,6 +14094,7 @@ function Tab:Viewport(opts)
             handle.Model = nil
             return false, "not a Model or a part"
         end
+        setEmpty(false)
         viewport.ImageTransparency = 1
         tween(viewport, { ImageTransparency = 0 }, 0.35)
         tween(parts.Placeholder, { ImageTransparency = 1 }, 0.2)
@@ -20435,6 +20673,7 @@ function Window:SetBackdrop(enabled)
     end
     self._backdropEnabled = enabled ~= false
     self:_refreshBackdrop(true)
+    self:_refreshBlur()
 end
 
 function Window:SetBackdropTint(amount)
@@ -21682,6 +21921,7 @@ function Window:Minimize()
     self:_closePopups()
     self:_refreshToggleButton()
     self:_refreshBackdrop()
+    self:_refreshBlur()
     local bar = self:_buildMiniBar()
     self:_refreshMini()
     local gui = self.Gui
@@ -21755,6 +21995,7 @@ function Window:Restore()
     local generation = self._minimizeGeneration
     self:_refreshToggleButton()
     self:_refreshBackdrop(true)
+    self:_refreshBlur()
     local gui = self.Gui
     local bar = self.MiniBar
     local fit = self._fitScale or 1
@@ -21852,6 +22093,7 @@ function Window:Toggle(open)
     self.Open = open
     self:_refreshToggleButton()
     self:_refreshBackdrop(open)
+    self:_refreshBlur()
     -- Like minimize, a plain ghost panel carries the scale and fade. The body
     -- is never reparented into the fader or rescaled, which relaid out the
     -- whole window and stuttered on the keypress frame.
@@ -22772,6 +23014,12 @@ function Window:Destroy()
         return
     end
     self._destroyed = true
+    if self._blur then
+        pcall(function()
+            self._blur:Destroy()
+        end)
+        self._blur = nil
+    end
     for _, callback in ipairs(self._unloadCallbacks or {}) do
         pcall(callback)
     end

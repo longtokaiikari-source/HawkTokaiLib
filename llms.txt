@@ -87,6 +87,8 @@ Window:LoadAutoload()                      -- apply the player's autoload config
 
 Every element takes `Name`, `Desc` (a muted hint under the name), `Tooltip` (a string or `{ Title, Text, Icon }`) and `Visible`.
 
+Right-click (or hold on a touch screen) a control with a value for a menu: Reset to default and Copy value. The window option `Blur = 12` (or `Window:SetBlur(12)`) blurs the 3D world behind the window while it is open.
+
 | Constructor | Key options | Handle |
 | --- | --- | --- |
 | `Button` | `Icon`, `Style = "Primary"`, `Callback()` | `SetText(text)` |

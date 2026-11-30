@@ -157,6 +157,7 @@ The sidebar is an inset rounded rail: the logo on top, then one tile per tab wit
 | `Backdrop` | boolean \| table | `{ Weather = "Snow" }` | Black tint over the game while the window is up, with weather drifting through it. It fades out when the window is minimized or hidden and sweeps back in with a gust on restore. `false` removes it. |
 | `Backdrop.Weather` | string | `"Snow"` | `"Snow"`, `"Rain"`, `"Hell Fire"` (embers rising from a red glow), `"Sakura"` (pink petals that flip as they drift down), `"Fireflies"` (glowing specks that wander, pulse and fade), `"Matrix"` (falling columns of shifting green glyphs) or `"None"` for the tint alone. |
 | `Backdrop.Tint` | number | `0.45` | Tint strength, `0` to `1`. |
+| `Blur` | boolean \| number | `false` | Background blur: a `BlurEffect` on the camera behind the window. `true` is `12`; `0` to `56` sets the strength. It eases in when the window opens and is removed with the window. Same as `Window:SetBlur(size)`. |
 | `Backdrop.Dim` | boolean | `true` | `false` starts with the tint off and only the weather showing. |
 | `Backdrop.Mode` | string | `"Screen"` | `"Screen"` drifts the weather across the whole screen, `"UI"` keeps it inside the window behind its content. |
 | `Backdrop.Density` / `Speed` | number | `1` / `1` | Particle count and fall speed multipliers. |
@@ -643,6 +644,10 @@ Toggle:SetTooltip("New text") -- nil or false removes it
 It is bare text with a thin dark outline, no background, with the icon and title on top when given. It rises in after a short hover and follows the pointer, flipping to the other side near the screen edge. Moving straight from one element to another swaps the card without the wait. Any click or key press hides it, as does switching tabs or hiding the window. On touch screens a half-second press shows it above the finger and lifting hides it; a finger that starts scrolling doesn't. `GetTooltip()` returns the current value.
 
 ---
+
+## Right-click menu
+
+Right-click a control that has a value to open a small menu over it: **Reset to default** (shown when the value differs from the default) and **Copy value** (the value as text; a colour as `#RRGGBB`). On a touch screen, hold the control still for half a second. Buttons and labels have no value, so they have no menu.
 
 ## Search
 

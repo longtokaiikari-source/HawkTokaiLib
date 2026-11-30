@@ -12,10 +12,12 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 
 ### Added
 
+- **Background blur**: `Window:SetBlur(size)`, or `Blur = 12` in `CreateWindow`, puts a `BlurEffect` on the camera that blurs the 3D world behind the window. It eases in when the window opens, out when it closes or is minimised, and is removed with the window. Ideas from WindUI and WinWare.
+- **Right-click menu on controls**: right-click (or hold on a touch screen) any control with a value for a menu with **Reset to default** and **Copy value**. Ideas from Obsidian.
+
 - **ESP adapter**: `Library.ESP.Adapter` lets a game give its own health (`Health`), alive state (`Alive`), allies (`IsAlly`), team (`TeamOf`), bounding box (`Bounds`) and ignore list (`Ignored`). Each hook is optional; one that errors or returns the wrong type falls back to the default. The adapter section of `esp/README.md` has the details.
 
 - **One interface at a time**: running the library again unloads the copy already on screen first, so the new copy replaces it instead of a second interface appearing beside it. `Library:Destroy()` (also `Library:Unload()`) runs once, sets `Library.Unloaded`, and takes the ESP of that copy with it.
-- **Preview figure**: when the game gives no model to preview, the 3D preview shows a built-in figure with joints and its skeleton, instead of an empty box.
 - **Joint skeleton**: the ESP skeleton draws any rig that joins its parts with `Motor6D`, so custom rigs and NPCs without a Humanoid get bones too.
 
 - **Home world clock**: an analogue face with turning hour, minute and second hands, the digital time, the city of the chosen GMT offset and the date. The hands and the digits come from one UTC time plus the offset.
@@ -51,6 +53,8 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **Backdrop test**: `tests/backdrop_test.lua` runs the backdrop's light step on its own, with plain Lua.
 
 ### Changed
+
+- **3D preview empty state**: when the game gives no model, the preview stays empty and says "No model to preview" under the placeholder icon, with no built-in figure.
 
 - **Preview wait**: the 3D preview waits at most five seconds for a player's character. Before, a game that never spawned one held the preview forever.
 
