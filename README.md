@@ -1271,7 +1271,32 @@ Input:Set("HawkTokaiLib")
 
 ---
 
+## Easy API
+
+Controls can be added Obsidian style, with a name first, or with the table form that was always there:
+
+```lua
+local Box = Settings:AddLeftGroupbox({ Name = "Main" })
+Box:AddToggle("ESP", { Text = "ESP", Default = true })
+Box:AddSlider("Range", { Text = "Range", Min = 0, Max = 500, Default = 200 })
+Box:AddDropdown("Mode", { Text = "Mode", Values = { "Box", "Name" }, Default = "Box" })
+Box:AddLabel("Shown above")
+
+-- read and set a named control from anywhere
+print(Library.Toggles.ESP.Value)
+Library.Toggles.ESP:SetValue(false)
+Library.Options.Range:OnChanged(function(value)
+	print(value)
+end)
+```
+
+`Library.Toggles` holds toggles and `Library.Options` holds the other named controls. A control needs a name (its `Flag`) to be listed there.
+
+A control with a value has a settings panel: `toggle:AddSettings()` returns a panel that is shown while the toggle is on, and `toggle:AddColorPicker({...})`, `AddSlider`, `AddDropdown`, `AddToggle`, `AddInput` or `AddKeyPicker` put a control in it.
+
 ## Keybind
+
+A keybind that waits for a new key stops waiting when you press somewhere else, when another keybind starts waiting, when the window closes or minimises, or on Escape. A bound key fires even when the game marks the press as processed; a focused text box still blocks it, so typing never fires one.
 
 While it waits for a key, three dots rise and fall in the box, and a soft ring breathes around it. Escape cancels.
 

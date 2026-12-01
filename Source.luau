@@ -33,6 +33,9 @@ local Library = {}
     end
 
 Library.Flags = {}
+Library.Toggles = {}
+Library.Options = {}
+Library._listenersByCallback = setmetatable({}, { __mode = "k" })
 Library.Windows = {}
 
 local function normalize(source, map)
@@ -78,11 +81,38 @@ local function finishElement(tab, opts, element, frame, kind)
     end
     if opts.Flag then
         Library.Flags[opts.Flag] = element
+        Library._registerSwitch(opts.Flag, element, kind)
         if window then
             window:_flagCreated(opts.Flag, element)
         end
     end
     element._userVisible = opts.Visible ~= false
+    -- Value controls: OnChanged listeners, and a settings panel that is shown while the control is on and takes more
+    -- controls, such as toggle:AddColorPicker({...}).
+    element._changeListeners = (opts.Callback and Library._listenersByCallback[opts.Callback]) or {}
+    if tab and element.Get and element.Set then
+        function element:OnChanged(listener)
+            if type(listener) == "function" then
+                table.insert(element._changeListeners, listener)
+            end
+            return element
+        end
+        function element:AddSettings(settingsOpts)
+            if not element._settingsBox then
+                element._settingsBox = tab:DependencyBox({
+                    Depends = element,
+                    Value = type(settingsOpts) == "table" and settingsOpts.Value or nil,
+                })
+            end
+            return element._settingsBox
+        end
+        for _, adder in ipairs({ "Toggle", "Slider", "Dropdown", "Input", "KeyPicker", "ColorPicker" }) do
+            element["Add" .. adder] = function(_, ...)
+                local box = element:AddSettings()
+                return box["Add" .. adder](box, ...)
+            end
+        end
+    end
     function element:IsVisible()
         return element._userVisible
     end
@@ -147,6 +177,9 @@ local function finishElement(tab, opts, element, frame, kind)
         end
         if opts.Flag and Library.Flags[opts.Flag] == element then
             Library.Flags[opts.Flag] = nil
+        end
+        if opts.Flag then
+            Library._unregisterSwitch(opts.Flag, element)
         end
         if window then
             window._controlsDirty = true
@@ -3823,11 +3856,33 @@ function Tab:Keybind(opts)
     end
 
     chip.MouseButton1Click:Connect(function()
-        self_.Listening = not self_.Listening
+        local starting = not self_.Listening
+        if starting then
+            -- one chip waits for a key at a time: starting here ends any other chip that is still waiting
+            for _, element in ipairs(self.Window._keybindElements or {}) do
+                if element ~= self_ and element._cancelListening then
+                    element._cancelListening()
+                end
+            end
+        end
+        self_.Listening = starting
         render()
     end)
+    self_._cancelListening = function()
+        if self_.Listening then
+            self_.Listening = false
+            render()
+        end
+    end
 
     self.Window:_listen("Began", function(input, gameProcessed)
+        if self_.Listening and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch) then
+            -- a press outside the chip ends the wait, so the next key pressed is an ordinary press
+            if not pointInside(Vector2.new(input.Position.X, input.Position.Y), chip) then
+                self_._cancelListening()
+            end
+            return
+        end
         if input.UserInputType ~= Enum.UserInputType.Keyboard then
             return
         end
@@ -3848,7 +3903,9 @@ function Tab:Keybind(opts)
             end
             return
         end
-        if gameProcessed or UserInputService:GetFocusedTextBox() then
+        -- gameProcessed is not checked: a game that sinks a key would otherwise stop every keybind; a focused text box
+        -- still blocks it, so typing never fires one
+        if UserInputService:GetFocusedTextBox() then
             return
         end
         if self_.Value ~= nil and input.KeyCode == self_.Value and Library._modsMatch(self_.Mods) then
@@ -5057,9 +5114,132 @@ function Tab:OrderList(opts)
 end
 
 
+-- Controls with a value report their changes to the listeners added with OnChanged. The listeners sit beside the
+-- callback, so the callback runs as before.
+for _, name in ipairs({ "Toggle", "Slider", "Dropdown", "Keybind", "ColorPicker", "Input", "Segmented", "Stepper" }) do
+    local build = Tab[name]
+    if type(build) == "function" then
+        Tab[name] = function(self, opts, ...)
+            local copy = {}
+            for key, value in pairs(opts or {}) do
+                copy[key] = value
+            end
+            local original = copy.Callback
+            local listeners = {}
+            local function changed(...)
+                if original then
+                    safeCall(original, ...)
+                end
+                for _, listener in ipairs(listeners) do
+                    safeCall(listener, ...)
+                end
+            end
+            copy.Callback = changed
+            Library._listenersByCallback[changed] = listeners
+            return build(self, copy, ...)
+        end
+    end
+end
+
 for name, method in pairs(table.clone(Tab)) do
     if type(method) == "function" and name:sub(1, 1) ~= "_" and name:sub(1, 6) ~= "Create" then
         Tab["Create" .. name] = method
+    end
+end
+
+-- The first argument of an Add* call names the control (its Flag) when a table follows it, as in Obsidian:
+-- AddToggle("Idx", { Text = "...", Default = true }). A lone string is the text of a label-style control.
+function Library._positionalOpts(first, second, valued)
+    if type(first) ~= "string" then
+        return type(first) == "table" and first or {}
+    end
+    local opts = {}
+    if type(second) == "table" then
+        for key, value in pairs(second) do
+            opts[key] = value
+        end
+    end
+    if valued and type(second) == "table" then
+        opts.Flag = opts.Flag or first
+    else
+        opts.Name = first
+    end
+    opts.Name = opts.Name or opts.Text or opts.Title
+    opts.Callback = opts.Callback or opts.Func
+    return opts
+end
+
+for addName, entry in pairs({
+    Toggle = { "Toggle", true }, Slider = { "Slider", true }, Dropdown = { "Dropdown", true }, Input = { "Input", true },
+    KeyPicker = { "Keybind", true }, ColorPicker = { "ColorPicker", true }, Segmented = { "Segmented", true },
+    Stepper = { "Stepper", true }, Button = { "Button", false }, Label = { "Label", false },
+    Divider = { "Divider", false }, Paragraph = { "Paragraph", false },
+}) do
+    local builder, valued = entry[1], entry[2]
+    Tab["Add" .. addName] = function(self, first, second, ...)
+        return Tab[builder](self, Library._positionalOpts(first, second, valued), ...)
+    end
+end
+
+-- Library.Toggles and Library.Options: a control with a Flag can be read and set by name from anywhere:
+-- Library.Toggles.Idx.Value, Library.Toggles.Idx:SetValue(v), Library.Options.Idx:OnChanged(fn).
+function Library._switchProxy(element)
+    local proxy
+    proxy = setmetatable({}, {
+        __index = function(_, key)
+            if key == "Value" then
+                local ok, value = pcall(element.Get, element)
+                if ok then
+                    return value
+                end
+                return nil
+            elseif key == "Element" then
+                return element
+            elseif key == "Get" or key == "GetValue" then
+                return function()
+                    return element:Get()
+                end
+            elseif key == "Set" or key == "SetValue" then
+                return function(_, value, silent)
+                    element:Set(value, silent)
+                    return proxy
+                end
+            elseif key == "OnChanged" then
+                return function(_, listener)
+                    element:OnChanged(listener)
+                    return proxy
+                end
+            end
+            local member = element[key]
+            if type(member) == "function" then
+                return function(_, ...)
+                    return member(element, ...)
+                end
+            end
+            return member
+        end,
+        __newindex = function(_, key, value)
+            if key == "Value" then
+                element:Set(value)
+            else
+                error("only Value can be set on a control from Library.Toggles or Library.Options", 2)
+            end
+        end,
+    })
+    return proxy
+end
+
+function Library._registerSwitch(flag, element, kind)
+    local target = kind == "Toggle" and Library.Toggles or Library.Options
+    target[flag] = Library._switchProxy(element)
+end
+
+function Library._unregisterSwitch(flag, element)
+    for _, target in ipairs({ Library.Toggles, Library.Options }) do
+        local proxy = rawget(target, flag)
+        if proxy and proxy.Element == element then
+            target[flag] = nil
+        end
     end
 end
 
@@ -7537,7 +7717,9 @@ function Library.Window(_, opts)
     local reported = setmetatable({}, { __mode = "k" })
     local function dispatch(kind)
         return function(...)
-            for _, handler in ipairs(self._inputListeners[kind]) do
+            -- a copy of the list: a listener that removes itself while it runs must not make the next one be skipped
+            local listeners = table.move(self._inputListeners[kind], 1, #self._inputListeners[kind], 1, {})
+            for _, handler in ipairs(listeners) do
                 local ok, err = pcall(handler, ...)
                 if not ok and not reported[handler] then
                     reported[handler] = true
@@ -7894,8 +8076,8 @@ function Library.Window(_, opts)
         self:_flagCreated(flag, sizeFlag)
     end
 
-    table.insert(self._connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if gameProcessed then
+    table.insert(self._connections, UserInputService.InputBegan:Connect(function(input)
+        if UserInputService:GetFocusedTextBox() then
             return
         end
         if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self.Keybind and Library._modsMatch(self.KeybindMods) then
@@ -8154,6 +8336,24 @@ function Window:SetBlur(size)
         end
     end
     self:_refreshBlur()
+end
+
+-- A window that closes or minimises ends any key capture still waiting, and gives keyboard focus back from its own text boxes.
+function Window:_cancelKeybindListening()
+    for _, element in ipairs(self._keybindElements or {}) do
+        if element._cancelListening then
+            element._cancelListening()
+        end
+    end
+end
+
+function Window:_releaseTextFocus()
+    pcall(function()
+        local box = UserInputService:GetFocusedTextBox()
+        if box and self.Gui and box:IsDescendantOf(self.Gui) then
+            box:ReleaseFocus()
+        end
+    end)
 end
 
 function Window:_refreshBlur()
@@ -21922,6 +22122,8 @@ function Window:Minimize()
     self:_refreshToggleButton()
     self:_refreshBackdrop()
     self:_refreshBlur()
+    self:_cancelKeybindListening()
+    self:_releaseTextFocus()
     local bar = self:_buildMiniBar()
     self:_refreshMini()
     local gui = self.Gui
@@ -22094,6 +22296,10 @@ function Window:Toggle(open)
     self:_refreshToggleButton()
     self:_refreshBackdrop(open)
     self:_refreshBlur()
+    if not open then
+        self:_cancelKeybindListening()
+        self:_releaseTextFocus()
+    end
     -- Like minimize, a plain ghost panel carries the scale and fade. The body
     -- is never reparented into the fader or rescaled, which relaid out the
     -- whole window and stuttered on the keypress frame.
@@ -22546,7 +22752,7 @@ function Window:BindToggle(toggle, keyCode, mode)
         Label = (type(toggle._searchName) == "string" and toggle._searchName ~= "" and toggle._searchName) or "a toggle",
     }
     local removeBegan = self:_listen("Began", function(input, gameProcessed)
-        if gameProcessed or input.UserInputType ~= Enum.UserInputType.Keyboard or input.KeyCode ~= key then
+        if input.UserInputType ~= Enum.UserInputType.Keyboard or input.KeyCode ~= key then
             return
         end
         if UserInputService:GetFocusedTextBox() or not Library._modsMatch(mods) then

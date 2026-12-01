@@ -12,6 +12,10 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 
 ### Added
 
+- **Easy API** (ideas from Obsidian and the BRM5 library): every control has an Obsidian-style name-first form, `Box:AddToggle("Idx", { Text = "...", Default = true })`, also `AddSlider`, `AddDropdown`, `AddInput`, `AddKeyPicker`, `AddColorPicker`, `AddSegmented`, `AddStepper`, `AddButton`, `AddLabel`, `AddDivider` and `AddParagraph`. The table form still works.
+- **Library.Toggles and Library.Options**: a control with a name is read and set from anywhere: `Library.Toggles.Idx.Value`, `:SetValue(v)`, `:GetValue()` and `:OnChanged(fn)`.
+- **Settings panel on a control**: `toggle:AddSettings()` returns a panel that shows while the toggle is on. `toggle:AddColorPicker({...})`, `AddSlider`, `AddDropdown`, `AddToggle`, `AddInput` and `AddKeyPicker` put a control in that panel.
+
 - **Background blur**: `Window:SetBlur(size)`, or `Blur = 12` in `CreateWindow`, puts a `BlurEffect` on the camera that blurs the 3D world behind the window. It eases in when the window opens, out when it closes or is minimised, and is removed with the window. Ideas from WindUI and WinWare.
 - **Right-click menu on controls**: right-click (or hold on a touch screen) any control with a value for a menu with **Reset to default** and **Copy value**. Ideas from Obsidian.
 
@@ -80,6 +84,11 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **Execs**: the count on the home card is read again on every stats tick, so a run from another session shows up.
 
 ### Fixed
+
+- **Keybinds that stop waiting**: a keybind that waits for a new key now stops waiting when the next press lands somewhere else, when another keybind starts waiting, when the window closes or is minimised, or on Escape. Before, the wait stayed on, so the next key pressed changed the bind instead of firing it, and clicking the chip again switched the wait off. This was the cause of the "can't change Toggle UI" and "keybinds don't work when pressed" reports.
+- **Keybinds on PC with processed presses**: a bound key, and the Toggle UI key, now fire even when the game marks the press as processed (a game that sinks keys with ContextActionService or its own UI). A focused text box still blocks them, so typing never fires one.
+- **Listeners that remove themselves**: input dispatch walks a copy of its listeners, so a listener that removes itself no longer makes the next one skip the event.
+- **Text box focus**: closing or minimising the window gives back keyboard focus from the library's own text boxes.
 
 - **ESP settings that refer to themselves**: a table in the settings that refers back to itself no longer makes `ESP:Add` fail with a stack overflow.
 
