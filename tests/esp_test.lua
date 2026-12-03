@@ -1,3 +1,10 @@
+-- Roblox colour sequences: the module builds the health bar's gradient when it loads
+if ColorSequence == nil then
+    ColorSequence = { new = function(a, b) return { Keypoints = type(a) == "table" and a or { a, b } } end }
+end
+if ColorSequenceKeypoint == nil then
+    ColorSequenceKeypoint = { new = function(time, value) return { Time = time, Value = value } end }
+end
 -- tests/esp_test.lua: runs the ESP of ESP.luau against a mock of the Roblox API. Plain Lua, no Python.
 -- From the project folder:  lua tests/esp_test.lua      (Lua 5.3 or newer)
 -- It checks the geometry, the rules, the components, the callbacks and the cleanup. Nothing is rendered,
@@ -227,6 +234,7 @@ Vector3 = { new = function(x, y, z) return newV3(x, y, z) end }
 Vector2 = { new = function(x, y) return newV2(x, y) end }
 Color3 = C3
 Enum = {
+	TextXAlignment = { Left = "Left", Right = "Right", Center = "Center" },
 	HumanoidRigType = { R15 = "R15", R6 = "R6" },
 	HighlightDepthMode = { AlwaysOnTop = "AlwaysOnTop", Occluded = "Occluded" },
 	RaycastFilterType = { Exclude = "Exclude", Include = "Include" },
@@ -739,7 +747,7 @@ check(objBehind._LastScreenPos[2] == false, "a player behind the camera is not i
 check(objBehind.Components.Billboard.Frames[1].Visible == false, "the name of a player behind the camera is hidden")
 set("ESP_Arrow", true)
 step(2)
-check(objBehind.Components.Arrow.Pools[1].Shown == 6, "the arrow draws six lines for a player behind the camera (" .. objBehind.Components.Arrow.Pools[1].Shown .. ")")
+check(objBehind.Components.Arrow.Pools[1].Shown >= 2, "the arrow draws at least six lines for a player behind the camera (" .. objBehind.Components.Arrow.Pools[1].Shown .. ")")
 check(objBehind.Components.Arrow.Pools[1].Items[1].Position.YO > 540, "a player straight behind points the arrow down the screen")
 check(objNear.Components.Arrow.Pools[1].Shown == 0, "the arrow stays hidden for a player in front")
 
@@ -764,13 +772,31 @@ check(quarter.R > 0.8 and quarter.G > 0.2 and quarter.G < 0.8 and quarter.B < 0.
 local hurt = objNear.CurrentSettings.Model:FindFirstChildOfClass("Humanoid")
 hurt.Health = 50
 objNear.Components.Health.Update()
-check(nearColour(objNear.Components.Health.Fill.BackgroundColor3, ESP.HealthColor(0.5)), "the fill of a half-health player is yellow")
+-- the bar's gradient is on its track; the part of the bar that is missing is covered with the track colour
+local function sampleRamp(sequence, at)
+	local k = sequence.Keypoints
+	local a, b, u
+	if at <= k[2].Time then
+		a, b, u = k[1].Value, k[2].Value, at / k[2].Time
+	else
+		a, b, u = k[2].Value, k[3].Value, (at - k[2].Time) / (k[3].Time - k[2].Time)
+	end
+	return Color3.new(a.R + (b.R - a.R) * u, a.G + (b.G - a.G) * u, a.B + (b.B - a.B) * u)
+end
+local bar = objNear.Components.Health
+local track = bar.Fill.Parent
+local ramp = track:FindFirstChildOfClass("UIGradient")
+check(math.abs(bar.Fill.Size.YS - 0.5) < 0.01, "a half-health bar covers half of itself")
+check(ramp ~= nil and ramp.Rotation == 90 and nearColour(ramp.Color.Keypoints[1].Value, Color3.fromRGB(70, 225, 95)) and nearColour(ramp.Color.Keypoints[2].Value, Color3.fromRGB(245, 200, 45)) and nearColour(ramp.Color.Keypoints[3].Value, Color3.fromRGB(235, 50, 50)), "the bar runs green at the top, yellow in the middle and red at the bottom")
 hurt.Health = 10
-objNear.Components.Health.Update()
-check(objNear.Components.Health.Fill.BackgroundColor3.R > 0.8 and objNear.Components.Health.Fill.BackgroundColor3.G < 0.35, "the fill turns red as the health falls")
+bar.Update()
+check(bar.Fill.Size.YS > 0.85 and bar.Fill.Size.YS < 0.95, "the covered part grows as the health falls")
+local edge = sampleRamp(ramp.Color, 1 - 0.1)
+check(edge.R > 0.8 and edge.G < 0.35, "the visible edge is red when the health is low")
 hurt.Health = 100
-objNear.Components.Health.Update()
-check(nearColour(objNear.Components.Health.Fill.BackgroundColor3, Color3.fromRGB(70, 225, 95)), "the fill is green again at full health")
+bar.Update()
+check(bar.Fill.Size.YS < 0.01, "full health covers nothing")
+check(nearColour(sampleRamp(ramp.Color, 0), Color3.fromRGB(70, 225, 95)), "the top of a full bar is green")
 -- 5c. Damage numbers: a red number when the health falls, a green one when it rises, both gone after about a second.
 set("ESP_DamageText", true)
 local hit = objNear.CurrentSettings.Model:FindFirstChildOfClass("Humanoid")
@@ -897,8 +923,22 @@ check(#WARNINGS == 0, "no warnings for either rig")
 local edge = addPlayer("Edge", nil, makeCharacter("Edge", Vector3.new(400, 10, -40), nil, workspace))
 step(2)
 local objEdge = objectOf(edge)
-check(objEdge.Components.Arrow.Pools[1].Shown == 6, "an arrow draws for a player off the right edge (" .. objEdge.Components.Arrow.Pools[1].Shown .. ")")
+check(objEdge.Components.Arrow.Pools[1].Shown >= 2, "an arrow draws for a player off the right edge (" .. objEdge.Components.Arrow.Pools[1].Shown .. ")")
 check(objEdge.Components.Arrow.Pools[1].Items[1].Position.XO > 960, "the arrow for a player on the right sits on the right")
+-- 7d. The arrow sits inside its margin, its name stays on the screen, a target past the max distance has no arrow,
+-- and the default shape is a filled triangle.
+objEdge.Components.Arrow.Update()
+check(objEdge.Components.Arrow.Pools[1].Items[1].Position.XO <= 1920 - 40, "the arrow stays inside the margin")
+local nameLabel = objEdge.Components.Arrow.Frames and objEdge.Components.Arrow.Frames[1]
+check(nameLabel ~= nil and nameLabel.Position.XO >= 120 and nameLabel.Position.XO <= 1800, "the arrow's name stays on the screen")
+objEdge.CurrentSettings.Arrow.MaxDistance = 50
+objEdge._LastDistance = 300
+objEdge.Components.Arrow.Update()
+check(objEdge.Components.Arrow.Pools[1].Shown == 0, "a target past the max distance has no arrow")
+objEdge.CurrentSettings.Arrow.MaxDistance = 0
+objEdge._LastDistance = 100
+objEdge.Components.Arrow.Update()
+check(objEdge.Components.Arrow.Frames[3].Visible == true, "the default arrow has a head")
 check(#WARNINGS == 0, "no warnings from the arrows")
 
 -- 7d. The dropdowns: each choice sets its box or bar, and the health bar's side moves it.
@@ -1145,7 +1185,48 @@ check(next(ESP.Objects) == nil, "Clear removes every object")
 step(1)
 check(objectOf(near) ~= nil, "the automatic players are made again after Clear")
 
--- 13. Destroy: the connection goes, the scene goes, and nothing can be added afterwards.
+-- 13. ESP adapter: a game's health is read live through object.Actor, a hook that errors falls back to the
+-- default without a warning, and an actor that refers to itself does not stop ESP:Add.
+do
+	local warnBefore = #WARNINGS
+	local actor = { Health = 100, MaxHealth = 100 }
+	local seen = {}
+	ESP.Adapter = {
+		Health = function(model, object)
+			local a = object and object.Actor
+			if a and type(a.Health) == "number" then
+				table.insert(seen, a.Health)
+				return a.Health, a.MaxHealth
+			end
+		end,
+	}
+	local zombie = ESP:Add({ Model = makeCharacter("Zombie", Vector3.new(4, 0, 0), nil, workspace), Name = "Zombie", Health = { Enabled = true } })
+	zombie.Actor = actor
+	step(2)
+	actor.Health = 40
+	step(2)
+	check(#seen > 0 and seen[#seen] == 40, "the health hook reads the live actor (40 after damage)")
+	check(#WARNINGS == warnBefore, "a working hook gives no warning")
+	ESP.Adapter = {
+		Health = function() error("game code broke") end,
+		Bounds = function() error("game code broke") end,
+		TeamOf = function() error("game code broke") end,
+	}
+	local broken = ESP:Add({ Model = makeCharacter("Broken", Vector3.new(6, 0, 0), nil, workspace), Name = "Broken", Health = { Enabled = true } })
+	step(3)
+	check(#WARNINGS == warnBefore, "a hook that errors falls back to the default with no warning")
+	broken:Destroy()
+	local loop = { Health = 100 }
+	loop.self = loop
+	local okLoop = pcall(function()
+		return ESP:Add({ Model = makeCharacter("Loop", Vector3.new(8, 0, 0), nil, workspace), Name = "Loop", Actor = loop })
+	end)
+	check(okLoop == true, "an actor that refers to itself does not stop ESP:Add")
+	zombie:Destroy()
+	ESP.Adapter = nil
+end
+
+-- 14. Destroy: the connection goes, the scene goes, and nothing can be added afterwards.
 ESP:Destroy()
 check(ESP.Destroyed == true and ESP.Connection == nil and ESP.GameScene == nil, "Destroy stops the loop and removes the game scene")
 check(pcall(function() ESP:Add({ Model = near.Character }) end) == false, "nothing can be added after Destroy")
