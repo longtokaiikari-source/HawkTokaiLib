@@ -566,7 +566,17 @@ pcall(function()
 end)
 local Fonts = Library.Fonts
 
-local TOUCH = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+-- Mobile means a phone or a tablet: Android or iOS, or touch with no mouse. A phone with a
+-- Bluetooth keyboard is still mobile; a keyboard alone does not make a device a PC.
+local TOUCH = (function()
+    local okPlatform, platform = pcall(function()
+        return UserInputService:GetPlatform()
+    end)
+    if okPlatform and typeof(platform) == "EnumItem" and (platform.Name == "Android" or platform.Name == "IOS") then
+        return true
+    end
+    return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+end)()
 Library.Touch = TOUCH
 
 local SIDEBAR_WIDTH = 188
@@ -3148,6 +3158,28 @@ function Tab:Dropdown(opts)
         safeCall(opts.Callback, currentValue())
     end
 
+    -- PC multi-select: press a row and drag over others to set them all to the same state.
+    local dragPick = nil
+    local function setPickState(option, on)
+        if (selected[option] == true) == on then
+            return
+        end
+        if on then
+            selected[option] = true
+        else
+            selected[option] = nil
+        end
+        if optionButtons[option] then
+            paintOption(optionButtons[option], true)
+        end
+        commit()
+    end
+    table.insert(window._connections, UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragPick = nil
+        end
+    end))
+
     local function buildOptions()
         local keep = {}
         for index, option in ipairs(options) do
@@ -3237,10 +3269,19 @@ function Tab:Dropdown(opts)
             local isTap = tapGuard(row, function()
                 return list
             end)
+            row.InputBegan:Connect(function(input)
+                if multi and not TOUCH and input.UserInputType == Enum.UserInputType.MouseButton1 then
+                    dragPick = { value = selected[option] ~= true }
+                    setPickState(option, dragPick.value)
+                end
+            end)
             row.MouseEnter:Connect(function()
                 -- Touch fires enter without a matching leave; skip the hover.
                 if usingTouch() then
                     return
+                end
+                if dragPick then
+                    setPickState(option, dragPick.value)
                 end
                 entry.Hover = true
                 restRow(entry, 0.15)
@@ -3256,6 +3297,10 @@ function Tab:Dropdown(opts)
                 end
             end)
             row.MouseButton1Click:Connect(function()
+                -- PC multi-select: the press already set this row (see InputBegan above).
+                if multi and not TOUCH then
+                    return
+                end
                 if not isTap() then
                     return
                 end
@@ -5147,7 +5192,7 @@ for name, method in pairs(table.clone(Tab)) do
     end
 end
 
--- The first argument of an Add* call names the control (its Flag) when a table follows it, as in Obsidian:
+-- The first argument of an Add* call names the control (its Flag) when a table follows it:
 -- AddToggle("Idx", { Text = "...", Default = true }). A lone string is the text of a label-style control.
 function Library._positionalOpts(first, second, valued)
     if type(first) ~= "string" then
@@ -7745,7 +7790,9 @@ function Library.Window(_, opts)
 
     local gui = create("ScreenGui", {
         Name = opts.Name or "HawkTokaiLibUI",
-        IgnoreGuiInset = true,
+        -- false: the window sits below the Roblox topbar, and pointerPosition() (which takes the
+        -- inset off the mouse position) matches this GUI's coordinates.
+        IgnoreGuiInset = false,
         ResetOnSpawn = false,
         DisplayOrder = 999,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -10500,7 +10547,7 @@ end
 
 -- One line about a load, for the notice.
 -- Flags listed here are left out of configs: a save does not write them and a load does not change them.
--- Like Obsidian's save manager's ignore indexes.
+-- Like a save manager's ignore indexes.
 
 -- The element types values apply in, e.g. { "Dropdown", "Toggle" }. Types that are not listed apply last.
 

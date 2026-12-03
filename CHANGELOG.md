@@ -9,15 +9,16 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - The Loader and the Example have changed. Paste the new `Loader.luau` into your executor, and the new `Example.luau` into Junkie's Original Code.
 - `EasterEgg` is set in the Loader's `RunProtected` options, or in `Home.EasterEgg`. It is no longer in the key gate.
 - The window starts with the normal text (`None`). Players pick a font in Configs > Font.
+- The main window now sits below the Roblox topbar. Anything you place with absolute offsets inside the window's ScreenGui moves down by the topbar height (36 px on most screens).
 
 ### Added
 
-- **Easy API** (ideas from Obsidian and the BRM5 library): every control has an Obsidian-style name-first form, `Box:AddToggle("Idx", { Text = "...", Default = true })`, also `AddSlider`, `AddDropdown`, `AddInput`, `AddKeyPicker`, `AddColorPicker`, `AddSegmented`, `AddStepper`, `AddButton`, `AddLabel`, `AddDivider` and `AddParagraph`. The table form still works.
+- **Easy API** : every control has a name-first form, `Box:AddToggle("Idx", { Text = "...", Default = true })`, also `AddSlider`, `AddDropdown`, `AddInput`, `AddKeyPicker`, `AddColorPicker`, `AddSegmented`, `AddStepper`, `AddButton`, `AddLabel`, `AddDivider` and `AddParagraph`. The table form still works.
 - **Library.Toggles and Library.Options**: a control with a name is read and set from anywhere: `Library.Toggles.Idx.Value`, `:SetValue(v)`, `:GetValue()` and `:OnChanged(fn)`.
 - **Settings panel on a control**: `toggle:AddSettings()` returns a panel that shows while the toggle is on. `toggle:AddColorPicker({...})`, `AddSlider`, `AddDropdown`, `AddToggle`, `AddInput` and `AddKeyPicker` put a control in that panel.
 
-- **Background blur**: `Window:SetBlur(size)`, or `Blur = 12` in `CreateWindow`, puts a `BlurEffect` on the camera that blurs the 3D world behind the window. It eases in when the window opens, out when it closes or is minimised, and is removed with the window. Ideas from WindUI and WinWare.
-- **Right-click menu on controls**: right-click (or hold on a touch screen) any control with a value for a menu with **Reset to default** and **Copy value**. Ideas from Obsidian.
+- **Background blur**: `Window:SetBlur(size)`, or `Blur = 12` in `CreateWindow`, puts a `BlurEffect` on the camera that blurs the 3D world behind the window. It eases in when the window opens, out when it closes or is minimised, and is removed with the window.
+- **Right-click menu on controls**: right-click (or hold on a touch screen) any control with a value for a menu with **Reset to default** and **Copy value**.
 
 - **ESP adapter**: `Library.ESP.Adapter` lets a game give its own health (`Health`), alive state (`Alive`), allies (`IsAlly`), team (`TeamOf`), bounding box (`Bounds`) and ignore list (`Ignored`). Each hook is optional; one that errors or returns the wrong type falls back to the default. The adapter section of `esp/README.md` has the details.
 
@@ -55,6 +56,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **UI segmented control**: `Tab:Segmented({ Name, Desc, Options, Default, Callback })` shows its choices as pills, with the chosen one lit. `Tab:CreateSegmented` is the same. The example has a demo on the Objects page.
 - **Credits**: the README credits the developer (longtokai) and the testers (dokkimane, longtokai).
 - **Backdrop test**: `tests/backdrop_test.lua` runs the backdrop's light step on its own, with plain Lua.
+- Drag-select on PC: in a multi-select dropdown, press an option and drag over the others to set them all to the same state. Touch screens still tap one option at a time.
 
 ### Changed
 
@@ -82,6 +84,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **Press feel on every small button**: a press squeezes the button to 97%, and the release eases back without overshooting. The light sweeps across the visible shape only. Settings button rows, home quick actions and the dropdown's Select all and Clear all use the same feel.
 - **FPS and ping history**: each bar keeps the colour it was read with. The newest bar is strongest, older bars fade, and empty slots are dim.
 - **Execs**: the count on the home card is read again on every stats tick, so a run from another session shows up.
+- Mobile detection: a device counts as mobile when its platform is Android or iOS, or when it has touch and no mouse. A phone with a Bluetooth keyboard now gets the mobile sizes; before, a keyboard made it count as a PC.
 
 ### Fixed
 
@@ -115,6 +118,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **A popped-out preview keeps spinning** while the main window is closed.
 - **Path names** in the file list drop Windows separators too, so a file name is read the same on both systems.
 - **Backdrop light** follows the Backdrop Tint. Before, the glow, the embers, the petals, the matrix and the fireflies stayed on at zero tint; now they go out with it, and snow and rain are unchanged.
+- The window's top edge no longer goes under the Roblox topbar on phones or PCs, and pointer hit-tests at the top of the window are no longer about 36 px off.
 
 ### Removed
 

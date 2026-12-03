@@ -1273,7 +1273,7 @@ Input:Set("HawkTokaiLib")
 
 ## Easy API
 
-Controls can be added Obsidian style, with a name first, or with the table form that was always there:
+Controls can be added with a name first, or with the table form that was always there:
 
 ```lua
 local Box = Settings:AddLeftGroupbox({ Name = "Main" })
