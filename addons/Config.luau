@@ -627,7 +627,7 @@ function Window:LoadAutoload()
         return false, "no autoload config"
     end
     local ok, report = self:LoadConfig(name)
-    -- Like Obsidian's save manager, the player is told at start what happened to the autoload config.
+    -- Like a save manager, the player is told at start what happened to the autoload config.
     if ok then
         self:Notify({
             Title = "Autoload",
