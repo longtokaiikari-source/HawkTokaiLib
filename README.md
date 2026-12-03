@@ -2057,3 +2057,13 @@ Rows follow players joining and leaving, and the distances are read again every 
 
 - **Developer:** longtokai
 - **Testers:** dokkimane, longtokai
+
+## Keybind modes and theme text
+
+A keybind created with `CreateKeybind` takes a `Mode`: `Press` (the default, the callback runs on each press as before), `Toggle` (each press flips a state), `Hold` (the state is on while the key is down) or `Always` (the state is on without a key).
+
+- `keybind:GetState()` reads the state, and `keybind:GetMode()` and `keybind:SetMode("Hold")` read and set the mode.
+- `StateChanged = function(on) ... end` runs when the state changes.
+- Right-click the key (or hold it on a touch screen) to choose the mode from the menu. A saved config keeps the mode with the key.
+
+Themes can be moved as text: `Window:ExportTheme()` returns the current colours as JSON, and `Window:ImportTheme(text, name)` applies a theme from JSON, and saves it as a theme file when a name is given. `Library:GetContrastReport()` returns the contrast ratio of the main text on the panel colour and whether it reaches 4.5:1.

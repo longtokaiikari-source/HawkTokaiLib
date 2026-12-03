@@ -566,17 +566,7 @@ pcall(function()
 end)
 local Fonts = Library.Fonts
 
--- Mobile means a phone or a tablet: Android or iOS, or touch with no mouse. A phone with a
--- Bluetooth keyboard is still mobile; a keyboard alone does not make a device a PC.
-local TOUCH = (function()
-    local okPlatform, platform = pcall(function()
-        return UserInputService:GetPlatform()
-    end)
-    if okPlatform and typeof(platform) == "EnumItem" and (platform.Name == "Android" or platform.Name == "IOS") then
-        return true
-    end
-    return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-end)()
+local TOUCH = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 Library.Touch = TOUCH
 
 local SIDEBAR_WIDTH = 188
@@ -979,14 +969,23 @@ local function defaultParent()
     return LocalPlayer:WaitForChild("PlayerGui")
 end
 
-local insetFrame, insetValue = nil, Vector2.zero
-local function pointerPosition()
-    local frame = time()
-    if insetFrame ~= frame then
-        insetFrame = frame
-        insetValue = GuiService:GetGuiInset()
+-- Where the pointer is, in the main window's space. The main GUI ignores the topbar inset, so the
+-- mouse position is used as it is (the same rule as Library._pointerIn). A touch has its own
+-- position: the event carries it, and between events the last touch position is kept.
+local lastTouchPoint = nil
+local function trackTouch(input)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        lastTouchPoint = Vector2.new(input.Position.X, input.Position.Y)
     end
-    return UserInputService:GetMouseLocation() - insetValue
+end
+local function pointerPosition(input)
+    if input and input.UserInputType == Enum.UserInputType.Touch then
+        return Vector2.new(input.Position.X, input.Position.Y)
+    end
+    if lastTouchPoint and UserInputService:GetLastInputType() == Enum.UserInputType.Touch then
+        return lastTouchPoint
+    end
+    return UserInputService:GetMouseLocation()
 end
 
 local function isPress(input)
@@ -1093,6 +1092,8 @@ local function arrowIndicator(parent, anchorX, offsetX)
     end
     return indicator
 end
+
+Library._pointerPosition = pointerPosition
 
 local ripplePool = {}
 
@@ -2539,13 +2540,13 @@ function Tab:Slider(opts)
             self_.Dragging = true
             tween(knob, { Size = UDim2.fromOffset(16, 16) }, 0.15, Enum.EasingStyle.Back)
             tween(knobGlow, { Size = UDim2.fromOffset(44, 44), ImageTransparency = 0.7 }, 0.15)
-            updateFromX(pointerPosition().X)
+            updateFromX(pointerPosition(input).X)
         end
     end)
 
     self.Window:_listen("Changed", function(input)
         if dragging and isMove(input) then
-            updateFromX(pointerPosition().X)
+            updateFromX(pointerPosition(input).X)
         end
     end, self_)
 
@@ -3158,28 +3159,6 @@ function Tab:Dropdown(opts)
         safeCall(opts.Callback, currentValue())
     end
 
-    -- PC multi-select: press a row and drag over others to set them all to the same state.
-    local dragPick = nil
-    local function setPickState(option, on)
-        if (selected[option] == true) == on then
-            return
-        end
-        if on then
-            selected[option] = true
-        else
-            selected[option] = nil
-        end
-        if optionButtons[option] then
-            paintOption(optionButtons[option], true)
-        end
-        commit()
-    end
-    table.insert(window._connections, UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragPick = nil
-        end
-    end))
-
     local function buildOptions()
         local keep = {}
         for index, option in ipairs(options) do
@@ -3269,19 +3248,10 @@ function Tab:Dropdown(opts)
             local isTap = tapGuard(row, function()
                 return list
             end)
-            row.InputBegan:Connect(function(input)
-                if multi and not TOUCH and input.UserInputType == Enum.UserInputType.MouseButton1 then
-                    dragPick = { value = selected[option] ~= true }
-                    setPickState(option, dragPick.value)
-                end
-            end)
             row.MouseEnter:Connect(function()
                 -- Touch fires enter without a matching leave; skip the hover.
                 if usingTouch() then
                     return
-                end
-                if dragPick then
-                    setPickState(option, dragPick.value)
                 end
                 entry.Hover = true
                 restRow(entry, 0.15)
@@ -3297,10 +3267,6 @@ function Tab:Dropdown(opts)
                 end
             end)
             row.MouseButton1Click:Connect(function()
-                -- PC multi-select: the press already set this row (see InputBegan above).
-                if multi and not TOUCH then
-                    return
-                end
                 if not isTap() then
                     return
                 end
@@ -3465,7 +3431,7 @@ function Tab:Dropdown(opts)
         if input.KeyCode == Enum.KeyCode.Escape then
             setOpen(false)
         elseif isPress(input) then
-            local point = pointerPosition()
+            local point = pointerPosition(input)
             if not pointInside(point, popup) and not pointInside(point, header) then
                 setOpen(false)
             end
@@ -3770,6 +3736,20 @@ function Tab:Keybind(opts)
 
     local self_ = { Value = nil, Mods = {}, Listening = false }
     self_.Value, self_.Mods = Library._parseCombo(opts.Default)
+    -- Press (the default) runs the callback on each press, as before. Toggle flips a state on each press, Hold keeps
+    -- it on while the key is down, and Always keeps it on. GetState reads it and StateChanged hears it change.
+    local MODES = { "Press", "Toggle", "Hold", "Always" }
+    local function validMode(mode)
+        for _, name in ipairs(MODES) do
+            if name == mode then
+                return mode
+            end
+        end
+        return "Press"
+    end
+    self_.Mode = validMode(opts.Mode)
+    self_.Toggled, self_.Held = false, false
+    self_._modeOptions = MODES
 
     local function fitChip(instant)
         local width = math.max(chipLabel.TextBounds.X + 20, TOUCH and 44 or 36)
@@ -3920,6 +3900,25 @@ function Tab:Keybind(opts)
         end
     end
 
+    local function setState(on)
+        local changed = false
+        if self_.Mode == "Toggle" then
+            changed = self_.Toggled ~= on
+            self_.Toggled = on
+        elseif self_.Mode == "Hold" then
+            changed = self_.Held ~= on
+            self_.Held = on
+        end
+        if changed then
+            safeCall(opts.StateChanged, self_:GetState())
+        end
+    end
+    self.Window:_listen("Ended", function(input)
+        if self_.Mode == "Hold" and self_.Held and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self_.Value then
+            setState(false)
+        end
+    end, self_)
+
     self.Window:_listen("Began", function(input, gameProcessed)
         if self_.Listening and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch) then
             -- a press outside the chip ends the wait, so the next key pressed is an ordinary press
@@ -3954,6 +3953,11 @@ function Tab:Keybind(opts)
             return
         end
         if self_.Value ~= nil and input.KeyCode == self_.Value and Library._modsMatch(self_.Mods) then
+            if self_.Mode == "Toggle" then
+                setState(not self_.Toggled)
+            elseif self_.Mode == "Hold" then
+                setState(true)
+            end
             safeCall(opts.Callback, input.KeyCode, self_.Mods)
         end
     end, self_)
@@ -3966,6 +3970,28 @@ function Tab:Keybind(opts)
     refreshConflict(false)
     function self_:Get()
         return Library._comboSave(self_.Value, self_.Mods)
+    end
+    function self_:GetState()
+        if self_.Mode == "Always" then
+            return true
+        elseif self_.Mode == "Toggle" then
+            return self_.Toggled == true
+        elseif self_.Mode == "Hold" then
+            return self_.Held == true
+        end
+        return false
+    end
+    function self_:GetMode()
+        return self_.Mode
+    end
+    function self_:SetMode(mode)
+        local chosen = validMode(mode)
+        if chosen == self_.Mode then
+            return
+        end
+        self_.Mode = chosen
+        self_.Toggled, self_.Held = false, false
+        safeCall(opts.StateChanged, self_:GetState())
     end
     self_._onHide = function()
         if self_.Listening then
@@ -4234,21 +4260,21 @@ function Tab:ColorPicker(opts)
         if isPress(input) then
             dragTarget = "sv"
             tween(svCursor, { Size = UDim2.fromOffset(18, 18) }, 0.2, Enum.EasingStyle.Quint)
-            updateSV(pointerPosition())
+            updateSV(pointerPosition(input))
         end
     end)
     hueBar.InputBegan:Connect(function(input)
         if isPress(input) then
             dragTarget = "hue"
             tween(hueCursor, { Size = UDim2.fromOffset(20, 20) }, 0.2, Enum.EasingStyle.Quint)
-            updateHue(pointerPosition())
+            updateHue(pointerPosition(input))
         end
     end)
     self.Window:_listen("Changed", function(input)
         if not dragTarget or not isMove(input) then
             return
         end
-        local position = pointerPosition()
+        local position = pointerPosition(input)
         if dragTarget == "sv" then
             updateSV(position)
         else
@@ -4869,7 +4895,7 @@ function Tab:OrderList(opts)
         end
         grip.InputBegan:Connect(function(input)
             if isPress(input) then
-                beginDrag(entry)
+                beginDrag(entry, input)
             end
         end)
         -- On PC the whole row drags; on touch only the grip does, so a swipe
@@ -4884,7 +4910,7 @@ function Tab:OrderList(opts)
                     return
                 end
             end
-            beginDrag(entry)
+            beginDrag(entry, input)
         end)
         row.MouseEnter:Connect(function()
             if not usingTouch() and entry ~= dragging then
@@ -5025,13 +5051,13 @@ function Tab:OrderList(opts)
         end
     end
 
-    function beginDrag(entry)
+    function beginDrag(entry, input)
         if dragging or #entries < 2 or self_._destroyed then
             return
         end
         dragging = entry
         startEntries = table.clone(entries)
-        lastPointer = pointerPosition()
+        lastPointer = pointerPosition(input)
         grabOffset = lastPointer.Y - entry.Frame.AbsolutePosition.Y
         entry.Frame.ZIndex = 5
         tween(entry.Frame, { BackgroundColor3 = Theme.Surface3 }, 0.12)
@@ -5084,7 +5110,7 @@ function Tab:OrderList(opts)
 
     window:_listen("Changed", function(input)
         if dragging and isMove(input) then
-            lastPointer = pointerPosition()
+            lastPointer = pointerPosition(input)
             follow(lastPointer)
         end
     end, self_)
@@ -7790,9 +7816,7 @@ function Library.Window(_, opts)
 
     local gui = create("ScreenGui", {
         Name = opts.Name or "HawkTokaiLibUI",
-        -- false: the window sits below the Roblox topbar, and pointerPosition() (which takes the
-        -- inset off the mouse position) matches this GUI's coordinates.
-        IgnoreGuiInset = false,
+        IgnoreGuiInset = true,
         ResetOnSpawn = false,
         DisplayOrder = 999,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -8101,6 +8125,8 @@ function Library.Window(_, opts)
     if opts.Background then
         task.spawn(self.SetBackground, self, opts.Background)
     end
+    table.insert(self._connections, UserInputService.InputBegan:Connect(trackTouch))
+    table.insert(self._connections, UserInputService.InputChanged:Connect(trackTouch))
     self:_enableDrag()
     self.MaxSize = opts.MaxSize
     self.KeepOnScreen = opts.KeepOnScreen ~= false
@@ -8550,6 +8576,18 @@ function Window:_valueMenuCard()
             end
         end),
     }
+    self._modeItems = {}
+    for index, mode in ipairs({ "Press", "Toggle", "Hold", "Always" }) do
+        local button = item(10 + index, mode, function()
+            local element = self._valueMenuTarget
+            self:_closeValueMenu()
+            if element and element.SetMode then
+                pcall(element.SetMode, element, mode)
+            end
+        end)
+        button.Visible = false
+        self._modeItems[index] = button
+    end
     self._valueMenu = card
     return card
 end
@@ -8564,7 +8602,15 @@ function Window:_openValueMenu(element, point)
     self._valueMenuTarget = element
     local canReset = default ~= nil and not (okGet and equalValues(current, default))
     self._valueItems.reset.Visible = canReset
-    local height = (canReset and 2 or 1) * 30 + 8
+    local modes = element._modeOptions
+    for index, button in ipairs(self._modeItems or {}) do
+        button.Visible = modes ~= nil and modes[index] ~= nil
+        if modes and modes[index] then
+            button.Text = (modes[index] == element:GetMode() and "> " or "   ") .. modes[index]
+        end
+    end
+    local rows = (canReset and 1 or 0) + 1 + (modes and #modes or 0)
+    local height = rows * 30 + 8
     local gui = self.Gui
     local x = math.max(4, math.min(point.X - gui.AbsolutePosition.X, gui.AbsoluteSize.X - 172 - 4))
     local y = math.max(4, math.min(point.Y - gui.AbsolutePosition.Y, gui.AbsoluteSize.Y - height - 4))
@@ -8858,7 +8904,7 @@ function Window:_attachTooltip(element, frame)
             frame.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.Touch then
                     hovering = true
-                    pressAt = pointerPosition()
+                    pressAt = pointerPosition(input)
                     begin(0.5, true)
                 end
             end),
@@ -8990,7 +9036,7 @@ function Window:_enableDrag()
         if not self.Open or not self.Root.Visible then
             return
         end
-        local point = pointerPosition()
+        local point = pointerPosition(input)
         if self._resizeActive or (self._grip and pointInside(point, self._grip)) then
             return
         end
@@ -10063,7 +10109,7 @@ function Window:_createOpenButton(opts)
         if isPress(input) then
             dragging = true
             moved = false
-            grab = pointerPosition() - pill.AbsolutePosition
+            grab = pointerPosition(input) - pill.AbsolutePosition
         end
     end)
     table.insert(self._connections, UserInputService.InputChanged:Connect(function(input)
@@ -10071,7 +10117,7 @@ function Window:_createOpenButton(opts)
             return
         end
         if isMove(input) then
-            local point = pointerPosition() - grab - gui.AbsolutePosition
+            local point = pointerPosition(input) - grab - gui.AbsolutePosition
             if (point - (pill.AbsolutePosition - gui.AbsolutePosition)).Magnitude > 3 then
                 moved = true
             end
@@ -10165,7 +10211,7 @@ function Window:_createToggleButton(opts)
         if isPress(input) then
             dragging = true
             moved = false
-            grab = pointerPosition() - button.AbsolutePosition
+            grab = pointerPosition(input) - button.AbsolutePosition
             tween(buttonScale, { Scale = 0.94 }, 0.18, Enum.EasingStyle.Quint)
         end
     end)
@@ -10173,7 +10219,7 @@ function Window:_createToggleButton(opts)
         if not dragging or not isMove(input) then
             return
         end
-        local point = pointerPosition() - grab - gui.AbsolutePosition
+        local point = pointerPosition(input) - grab - gui.AbsolutePosition
         if (point - (button.AbsolutePosition - gui.AbsolutePosition)).Magnitude > 3 then
             moved = true
         end
@@ -10337,7 +10383,7 @@ function Window:_enableResize(minSize)
         self._resizeActive = true
         resizing = true
         startSize = current
-        startPointer = pointerPosition()
+        startPointer = pointerPosition(input)
         target = clampSize(startSize)
         lightGrip(true)
     end)
@@ -10500,7 +10546,11 @@ local function serializeFlag(element)
         value = element:_saveValue()
     end
     if kind == "Keybind" then
-        return { Type = kind, Value = typeof(value) == "EnumItem" and value.Name or (type(value) == "string" and value) or nil }
+        local entry = { Type = kind, Value = typeof(value) == "EnumItem" and value.Name or (type(value) == "string" and value) or nil }
+        if element.GetMode then
+            entry.Mode = element:GetMode()
+        end
+        return entry
     elseif kind == "ColorPicker" then
         return { Type = kind, Value = typeof(value) == "Color3" and { Hex = colorToHex(value) } or nil }
     end
@@ -10510,6 +10560,9 @@ end
 -- A saved value always runs the feature's callback when it changes, so the switch and the feature
 -- never disagree.
 local function deserializeFlag(element, entry)
+    if type(entry) == "table" and entry.Mode ~= nil and type(element.SetMode) == "function" then
+        pcall(element.SetMode, element, entry.Mode)
+    end
     local kind = element._type
     local value = entry.Value
     if kind == "Keybind" then
@@ -10866,6 +10919,23 @@ function Library:SetTheme(theme, instant)
     return true
 end
 
+-- WCAG contrast of the main text on the panel colour: the ratio, and whether it reaches 4.5:1 for normal text.
+local function relativeLuminance(color)
+    local function linear(channel)
+        if channel <= 0.03928 then
+            return channel / 12.92
+        end
+        return ((channel + 0.055) / 1.055) ^ 2.4
+    end
+    return 0.2126 * linear(color.R) + 0.7152 * linear(color.G) + 0.0722 * linear(color.B)
+end
+function Library:GetContrastReport()
+    local a = relativeLuminance(Theme.Text)
+    local b = relativeLuminance(Theme.Surface)
+    local ratio = (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05)
+    return { Ratio = ratio, Passes = ratio >= 4.5, Pair = "Text on Surface" }
+end
+
 function Library:GetTheme()
     local copy = {}
     for _, name in ipairs(THEME_KEYS) do
@@ -10917,6 +10987,15 @@ function Window:_rememberThemeName(name)
     return self:_writeConfigSettings({ ThemeIndex = list })
 end
 
+-- The theme as JSON text, in the format the theme files use.
+function Window:ExportTheme()
+    local data = {}
+    for _, key in ipairs(THEME_KEYS) do
+        data[key] = hexOf(Theme[key])
+    end
+    return HttpService:JSONEncode(data)
+end
+
 function Window:SaveTheme(name)
     if not fileApiAvailable() then
         return false, "file API unavailable"
@@ -10936,6 +11015,24 @@ function Window:SaveTheme(name)
     end
     return ok, err
 end
+-- Applies a theme from JSON text. With a name it is also saved as a theme file.
+function Window:ImportTheme(text, name)
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(text)
+    end)
+    if not ok or type(data) ~= "table" then
+        return false, "not a theme"
+    end
+    local applied = Library:SetTheme(data)
+    if name ~= nil then
+        local saved, err = self:SaveTheme(name)
+        if not saved then
+            return false, err
+        end
+    end
+    return applied == true
+end
+
 function Window:LoadTheme(name, instant)
     if Library.ThemePresets[name] then
         return Library:SetTheme(name, instant)
@@ -14899,6 +14996,9 @@ function Tab:Viewport(opts)
         if not isPress(input) or not handle.Model then
             return
         end
+        if dragging and input.UserInputType == Enum.UserInputType.Touch then
+            return
+        end
         if toolbar and overGui(toolbar, Library._pointerIn(toolbar, Vector2.new(input.Position.X, input.Position.Y))) then
             return
         end
@@ -14939,10 +15039,34 @@ function Tab:Viewport(opts)
         end
     end, handle)
     window:_listen("Changed", function(input)
-        if input.UserInputType == Enum.UserInputType.MouseWheel and handle.Model and overGui(media, pointerPosition()) then
+        if input.UserInputType == Enum.UserInputType.MouseWheel and handle.Model and overGui(media, pointerPosition(input)) then
             zoomBy(input.Position.Z > 0 and 0.9 or 1.1)
         end
     end, handle)
+    -- Two fingers on the preview zoom it, the way the wheel does on a PC: the change in the distance
+    -- between the fingers, from one event to the next, moves the camera.
+    local pinching, lastPinch = false, nil
+    table.insert(window._connections, UserInputService.TouchPinch:Connect(function(touchPositions, _, _, state)
+        if not handle.Model or not touchPositions or not touchPositions[2] then
+            return
+        end
+        if state == Enum.UserInputState.Begin then
+            if not overGui(media, Library._pointerIn(media, touchPositions[1])) then
+                return
+            end
+            pinching, dragging = true, false
+            lastPinch = (touchPositions[1] - touchPositions[2]).Magnitude
+        elseif pinching and state == Enum.UserInputState.Change and lastPinch then
+            local current = (touchPositions[1] - touchPositions[2]).Magnitude
+            if current > 0 and lastPinch > 0 then
+                zoomBy(lastPinch / current)
+            end
+            lastPinch = current
+        elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+            pinching, lastPinch = false, nil
+        end
+    end))
+
     window:_listen("Ended", function(input)
         if dragging and isPress(input) then
             dragging = false
@@ -16742,7 +16866,7 @@ function Window:_buildSearch(content)
         elseif input.KeyCode == Enum.KeyCode.Escape then
             setOpen(false)
         elseif isPress(input) then
-            local point = pointerPosition()
+            local point = pointerPosition(input)
             if not pointInside(point, popup) and not pointInside(point, holder) then
                 setOpen(false)
             end
@@ -21843,7 +21967,7 @@ function Window:_buildMiniBar()
             end
             local anchor = self._islandAnchor
             self:_setPref("IslandPosition", anchor and { X = anchor.X, Y = anchor.Y } or false)
-            hovered = not usingTouch() and pointInside(pointerPosition(), island)
+            hovered = not usingTouch() and pointInside(pointerPosition(input), island)
             task.delay(0.1, function()
                 if self.Minimized and not dragging then
                     settleMode()
@@ -22440,17 +22564,17 @@ function Window:_dragOverlay(frame, key)
         held = true
         local origin = frame.Parent.AbsolutePosition
         local top = frame.AbsolutePosition
-        grab = pointerPosition() - top
+        grab = pointerPosition(input) - top
         frame.AnchorPoint = Vector2.new(0, 0)
         frame.Position = UDim2.fromOffset(top.X - origin.X, top.Y - origin.Y)
     end)
-    self:_listen("Changed", function()
+    self:_listen("Changed", function(input)
         if not held then
             return
         end
         local origin = frame.Parent.AbsolutePosition
         local bounds = frame.Parent.AbsoluteSize
-        local target = pointerPosition() - grab - origin
+        local target = pointerPosition(input) - grab - origin
         local x = math.clamp(target.X, 0, math.max(0, bounds.X - frame.AbsoluteSize.X))
         local y = math.clamp(target.Y, 0, math.max(0, bounds.Y - frame.AbsoluteSize.Y))
         frame.Position = UDim2.fromOffset(x, y)

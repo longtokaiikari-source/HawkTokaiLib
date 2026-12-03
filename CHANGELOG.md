@@ -9,7 +9,6 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - The Loader and the Example have changed. Paste the new `Loader.luau` into your executor, and the new `Example.luau` into Junkie's Original Code.
 - `EasterEgg` is set in the Loader's `RunProtected` options, or in `Home.EasterEgg`. It is no longer in the key gate.
 - The window starts with the normal text (`None`). Players pick a font in Configs > Font.
-- The main window now sits below the Roblox topbar. Anything you place with absolute offsets inside the window's ScreenGui moves down by the topbar height (36 px on most screens).
 
 ### Added
 
@@ -56,7 +55,9 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **UI segmented control**: `Tab:Segmented({ Name, Desc, Options, Default, Callback })` shows its choices as pills, with the chosen one lit. `Tab:CreateSegmented` is the same. The example has a demo on the Objects page.
 - **Credits**: the README credits the developer (longtokai) and the testers (dokkimane, longtokai).
 - **Backdrop test**: `tests/backdrop_test.lua` runs the backdrop's light step on its own, with plain Lua.
-- Drag-select on PC: in a multi-select dropdown, press an option and drag over the others to set them all to the same state. Touch screens still tap one option at a time.
+- Two fingers on the 3D preview pinch to zoom, like the mouse wheel on a PC.
+- Keybinds have modes: Press (the default, as before), Toggle, Hold and Always. Right-click a key, or hold it on a touch screen, to choose the mode. GetState and StateChanged report the state, and a saved config keeps the mode with the key.
+- Themes export and import as JSON text (Window:ExportTheme and Window:ImportTheme). Library:GetContrastReport checks the main text against the panel colour for the 4.5:1 rule.
 
 ### Changed
 
@@ -84,7 +85,6 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **Press feel on every small button**: a press squeezes the button to 97%, and the release eases back without overshooting. The light sweeps across the visible shape only. Settings button rows, home quick actions and the dropdown's Select all and Clear all use the same feel.
 - **FPS and ping history**: each bar keeps the colour it was read with. The newest bar is strongest, older bars fade, and empty slots are dim.
 - **Execs**: the count on the home card is read again on every stats tick, so a run from another session shows up.
-- Mobile detection: a device counts as mobile when its platform is Android or iOS, or when it has touch and no mouse. A phone with a Bluetooth keyboard now gets the mobile sizes; before, a keyboard made it count as a PC.
 
 ### Fixed
 
@@ -118,7 +118,9 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **A popped-out preview keeps spinning** while the main window is closed.
 - **Path names** in the file list drop Windows separators too, so a file name is read the same on both systems.
 - **Backdrop light** follows the Backdrop Tint. Before, the glow, the embers, the petals, the matrix and the fireflies stayed on at zero tint; now they go out with it, and snow and rain are unchanged.
-- The window's top edge no longer goes under the Roblox topbar on phones or PCs, and pointer hit-tests at the top of the window are no longer about 36 px off.
+- Dragging with a finger on a touch screen follows the finger. Sliders, colour pickers, the open and toggle buttons, the window's drag and resize, and the list drag grip read the touch's own position instead of the mouse cursor.
+- Drag and hit-test positions for the main window are no longer about 36 px higher than the mouse. The window keeps its size and place.
+- A second finger on the 3D preview no longer counts as a double tap, so it no longer resets the view.
 
 ### Removed
 
