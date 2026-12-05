@@ -58,6 +58,27 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Two fingers on the 3D preview pinch to zoom, like the mouse wheel on a PC.
 - Keybinds have modes: Press (the default, as before), Toggle, Hold and Always. Right-click a key, or hold it on a touch screen, to choose the mode. GetState and StateChanged report the state, and a saved config keeps the mode with the key.
 - Themes export and import as JSON text (Window:ExportTheme and Window:ImportTheme). Library:GetContrastReport checks the main text against the panel colour for the 4.5:1 rule.
+- Multi-select dropdowns on PC: press an option and drag over the others to set them all to the same state. `DragSelect = false` turns it off, and `SetDragSelect` and `GetDragSelect` change it from a script. Touch screens still tap one option at a time.
+- Buttons take `DoubleClick = true`: the first click arms the button, and a second click within 0.4 seconds runs it, for actions that should not run by accident.
+- `Window:SetNotifySide("Left" or "Right")` and `Library:SetNotifySide` move the notifications to one side of the screen (right by default).
+- `Window:SetAlwaysOnTop(bool)` keeps the window in front of the other windows.
+- `Window:SetSnapping(bool)`: while on, a dragged window snaps to a screen edge when it comes within 16 px of it.
+- `Library:SetWatermarkVisibility(bool)` shows or hides the watermark on the last window.
+- Keybinds take `NoUI = true` (the key stays bound, its row is not shown) and `element:SetMenuVisibility(bool)` (hides or shows the mode rows of the right-click and long-press menu).
+- Keybinds take `SyncTo = toggle`: while a toggle is set, the key's state (in Toggle or Hold mode) sets the toggle, and changing the toggle sets the key's state.
+- `Tab:AddDependencyBox()` and `box:SetupDependencies({ { control, value }, ... })`: a box shown only while every control holds its value. `DependencyBox({ Depends, Value })` keeps its single-condition form.
+- Tabbox: `groupbox:AddTabbox()` makes a row of tabs in a groupbox. `tabbox:AddTab(name)` returns a tab that takes the same control calls as a groupbox, and only the selected tab's controls show. `tabbox:SetSelected(index)` and `tabbox:GetSelected()` choose the tab from a script.
+- Sub-button: `button:AddButton({Name, Callback, Width})` puts a second button at the right of a button row (normal and compact rows).
+- Footer: `Window:SetFooter(text)` shows a line at the bottom of the window; `Window:GetFooter()` returns it. The sidebar and content make room for it.
+- Custom tab: `Window:AddCustomTab(opts)` makes a tab whose page is `tab.Container`, free for your own frames.
+- Key tab: `Window:AddKeyTab(opts)` lists every keybind in the window with its key, its mode, and "on" while it is on.
+- Theme contrast warning: the theme manager shows the text contrast on the panel colour and whether it passes the 4.5:1 rule.
+- Loading screen: `Window:CreateLoading({Title, Text, Progress})` with `SetProgress`, `SetText`, `SetTitle`, `GetProgress` and `Finish`.
+- Draggable widgets: `Window:AddDraggableButton(opts)` runs its callback on a click and moves on a drag; `Window:AddDraggableLabel(opts)` only moves.
+- Context menu: `Window:AddContextMenu(target, items)` opens a right-click menu of `{Name, Callback}` items on any GuiObject.
+- Video: `box:Video(opts)` with `SetVideo`, `SetPlaying`, `GetPlaying`, `SetLooped` and `SetVolume`. It shows a line of text where the client cannot make a VideoFrame.
+- Dropdown: `SetValues(list)` replaces the options, `AddValues(list or value)` appends to them, and `GetValues()` returns them. `Images = {[option] = assetId}` puts a picture beside an option.
+- Toggle with an inline key: `toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key chip on the toggle's own row, left of the switch. The key turns the toggle on and off, and the toggle keeps the key in step. The key's mode can be changed like any keybind's.
 
 ### Changed
 
@@ -85,6 +106,9 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - **Press feel on every small button**: a press squeezes the button to 97%, and the release eases back without overshooting. The light sweeps across the visible shape only. Settings button rows, home quick actions and the dropdown's Select all and Clear all use the same feel.
 - **FPS and ping history**: each bar keeps the colour it was read with. The newest bar is strongest, older bars fade, and empty slots are dim.
 - **Execs**: the count on the home card is read again on every stats tick, so a run from another session shows up.
+- The sidebar and the content stay clear of the footer when the sidebar is resized.
+- Normal and compact buttons share one sub-button helper; a button without sub-buttons looks and behaves as before.
+- `toggle:AddKeyPicker` puts its key on the toggle's row now, not in the settings panel. The panel form is still there as `toggle:AddSettings():AddKeyPicker(...)`.
 
 ### Fixed
 

@@ -1292,7 +1292,7 @@ end)
 
 `Library.Toggles` holds toggles and `Library.Options` holds the other named controls. A control needs a name (its `Flag`) to be listed there.
 
-A control with a value has a settings panel: `toggle:AddSettings()` returns a panel that is shown while the toggle is on, and `toggle:AddColorPicker({...})`, `AddSlider`, `AddDropdown`, `AddToggle`, `AddInput` or `AddKeyPicker` put a control in it.
+A control with a value has a settings panel: `toggle:AddSettings()` returns a panel that is shown while the toggle is on, and `toggle:AddColorPicker({...})`, `AddSlider`, `AddDropdown`, `AddToggle` or `AddInput` put a control in it. `toggle:AddSettings():AddKeyPicker(...)` puts a key in it, while `toggle:AddKeyPicker(...)` puts the key on the toggle's row.
 
 ## Keybind
 
@@ -2067,3 +2067,56 @@ A keybind created with `CreateKeybind` takes a `Mode`: `Press` (the default, the
 - Right-click the key (or hold it on a touch screen) to choose the mode from the menu. A saved config keeps the mode with the key.
 
 Themes can be moved as text: `Window:ExportTheme()` returns the current colours as JSON, and `Window:ImportTheme(text, name)` applies a theme from JSON, and saves it as a theme file when a name is given. `Library:GetContrastReport()` returns the contrast ratio of the main text on the panel colour and whether it reaches 4.5:1.
+
+## Dropdown drag-select and double-click buttons
+
+A multi-select dropdown on PC lets you press an option and drag over the others to set them all to the same state. Touch screens tap one option at a time. `DragSelect = false` turns the drag off for one dropdown, and `element:SetDragSelect(bool)` and `element:GetDragSelect()` change it from a script.
+
+A button with `DoubleClick = true` runs only on a second click within 0.4 seconds of the first. The first click arms it, so an action does not run by accident.
+
+## Window options and keybind NoUI
+
+`Window:SetNotifySide("Left")` or `Window:SetNotifySide("Right")` moves the notifications to a side of the screen (right by default). `Library:SetNotifySide` does the same on the last window.
+
+`Window:SetAlwaysOnTop(true)` keeps the window in front of the other windows, and `Window:SetAlwaysOnTop(false)` puts it back in its normal order.
+
+`Window:SetSnapping(true)` snaps a dragged window to a screen edge when it comes within 16 px of the edge. `Library:SetWatermarkVisibility(bool)` shows or hides the watermark on the last window.
+
+A keybind with `NoUI = true` stays bound, but its row is not shown. `element:SetMenuVisibility(false)` takes its mode rows out of the right-click and long-press menu, and `SetMenuVisibility(true)` puts them back.
+
+## Keybind that follows a toggle
+
+A keybind with `SyncTo = toggle` (in Toggle or Hold mode) ties its state to that toggle: a press sets the toggle, and changing the toggle sets the key's state. `keybind:SetState(bool)` sets the state from a script.
+
+## Dependency box with several conditions
+
+`box:AddDependencyBox()` makes a block of controls that shows only while every condition holds. Give it the conditions with `SetupDependencies`, one pair per control: `{ control, value }` (a control that is on, or not empty, is a condition with no value).
+
+```lua
+local dep = box:AddDependencyBox()
+dep:SetupDependencies({ { A, true }, { B, true } })
+dep:CreateToggle({ Name = "Shown when A and B are on" })
+```
+
+`box:DependencyBox({ Depends = control, Value = value })` is still there for a single condition.
+
+## Tabbox
+
+`box:AddTabbox()` puts a row of tab buttons at the top of a groupbox. `tabbox:AddTab("Name")` adds a tab, and returns it as a block of controls: `tab:CreateToggle(...)`, `tab:CreateSlider(...)` and the other control calls work the same as in a groupbox. Only the selected tab's controls are shown. Clicking a tab button selects it; `tabbox:SetSelected(index)` selects a tab from a script, and `tabbox:GetSelected()` returns the index of the selected tab.
+
+## More elements
+
+- Sub-button: `local main = box:CreateButton({Name = "Apply", Callback = apply})` then `main:AddButton({Name = "Reset", Callback = reset})` puts a second button on the same row.
+- Footer: `Window:SetFooter("Build 1.2")` shows a line at the bottom of the window. `Window:SetFooter(nil)` removes it.
+- Custom tab: `local tab = Window:AddCustomTab({Name = "Custom"})`, then parent your own frames into `tab.Container`.
+- Key tab: `Window:AddKeyTab({Name = "Keys"})` lists the window's keybinds with their keys, modes and on state.
+- Loading screen: `local loader = Window:CreateLoading({Title = "Loading", Text = "Fetching"})`, then `loader:SetProgress(0.5)` (0 to 1), `loader:SetText(...)` and `loader:Finish()`.
+- Draggable: `Window:AddDraggableButton({Name = "Open", X = 40, Y = 60, Callback = open})` moves with a drag and runs `open` on a click. `Window:AddDraggableLabel({Name = "FPS"})` moves only.
+- Context menu: `Window:AddContextMenu(frame, {{Name = "Copy", Callback = copy}, {Name = "Rename", Callback = rename}})` opens on a right click.
+- Video: `box:Video({Video = "rbxassetid://ID", Height = 160, Looped = true})`, then `SetPlaying`, `SetLooped`, `SetVolume` and `SetVideo`.
+- Dropdown values: `dd:SetValues({...})` replaces the options, `dd:AddValues({...})` appends, `dd:GetValues()` returns them. Pass `Images = {Sword = "rbxassetid://ID"}` to show a picture beside an option.
+- The theme manager shows the text contrast and warns when it is below 4.5:1.
+
+## Toggle with an inline key
+
+`toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key on the toggle's own row, left of the switch. Pressing the key turns the toggle on and off, and changing the toggle changes the key's state to match. Modes work as they do for a keybind: `Toggle` (the default here), `Press`, `Hold` and `Always`. Right-click the key chip to change its mode. The settings-panel form is still available as `toggle:AddSettings():AddKeyPicker(...)`.

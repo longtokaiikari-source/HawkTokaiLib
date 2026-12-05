@@ -1358,8 +1358,11 @@ end
 -- Without Value, it shows while the control is on, or while it is not empty.
 function Tab:DependencyBox(opts)
     opts = opts or {}
-    local source = opts.Depends
-    local wanted = opts.Value
+    -- Every condition must hold: each is { control, value }. A value of nil means the control is on (or not empty).
+    local conditions = {}
+    if opts.Depends ~= nil then
+        conditions[1] = { opts.Depends, opts.Value }
+    end
     local frame = create("Frame", {
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
@@ -1384,10 +1387,7 @@ function Tab:DependencyBox(opts)
             return order
         end,
     }, { __index = self })
-    local function holds()
-        if source == nil then
-            return true
-        end
+    local function holdsOne(source, wanted)
         local value
         if type(source.Get) == "function" then
             value = source:Get()
@@ -1399,6 +1399,14 @@ function Tab:DependencyBox(opts)
         end
         return value == wanted
     end
+    local function holds()
+        for _, condition in ipairs(conditions) do
+            if not holdsOne(condition[1], condition[2]) then
+                return false
+            end
+        end
+        return true
+    end
     local shown
     local function refresh()
         local now = holds()
@@ -1409,10 +1417,216 @@ function Tab:DependencyBox(opts)
             inner._userVisible = now
         end
     end
+    -- SetupDependencies({ { control, value }, ... }): the box shows while every control holds its value
+    function inner:SetupDependencies(list)
+        conditions = {}
+        for _, pair in ipairs(list or {}) do
+            table.insert(conditions, { pair[1], pair[2] })
+        end
+        refresh()
+        return inner
+    end
     refresh()
     self.Window:_listen("Render", refresh, inner)
     return inner
 end
+
+-- A box that is shown until SetupDependencies gives it conditions.
+function Tab:AddDependencyBox(opts)
+    return self:DependencyBox(opts)
+end
+
+-- A row of tabs inside a groupbox. Each tab is a block of controls, and only the selected tab is shown.
+local Tabbox = {}
+Tabbox.__index = Tabbox
+
+local function tabboxOrder(holder)
+    holder._order = holder._order + 1
+    return holder._order
+end
+
+function Tab:AddTabbox(opts)
+    opts = opts or {}
+    local frame = create("Frame", {
+        Name = "Tabbox",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = self:_nextOrder(),
+        Parent = self.List,
+    })
+    create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 6),
+        Parent = frame,
+    })
+    local bar = create("Frame", {
+        Name = "TabBar",
+        Size = UDim2.new(1, 0, 0, 26),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 1,
+        Parent = frame,
+    })
+    create("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+        Parent = bar,
+    })
+    local body = create("Frame", {
+        Name = "TabBody",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 2,
+        Parent = frame,
+    })
+    create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 8),
+        Parent = body,
+    })
+    return setmetatable({
+        Window = self.Window,
+        _parent = self,
+        _bar = bar,
+        _body = body,
+        _tabs = {},
+        _buttons = {},
+        _selected = 0,
+        _order = 0,
+    }, Tabbox)
+end
+
+-- Adds a tab. Its controls are made with the same calls as a groupbox, and they show only while the tab is selected.
+function Tabbox:AddTab(opts)
+    if type(opts) == "string" then
+        opts = { Name = opts }
+    end
+    opts = opts or {}
+    local index = #self._tabs + 1
+    local name = opts.Name or ("Tab " .. index)
+    -- The button is a card in the bar, so it has the same look as the rest of the interface.
+    local bar = setmetatable({ List = self._bar, _order = 0, _nextOrder = tabboxOrder }, { __index = self._parent })
+    local button = card(bar, "TextButton", 26, { Name = name })
+    button.Text = name
+    button.TextSize = 12
+    button.Size = UDim2.new(0, 0, 0, 26)
+    button.AutomaticSize = Enum.AutomaticSize.X
+    create("UIPadding", {
+        PaddingLeft = UDim.new(0, 10),
+        PaddingRight = UDim.new(0, 10),
+        Parent = button,
+    })
+    button.MouseButton1Click:Connect(function()
+        self:SetSelected(index)
+    end)
+    self._buttons[index] = button
+    -- The tab's controls are a dependency box that shows while this tab is the selected one.
+    local selector = {
+        Get = function()
+            return self._selected
+        end,
+    }
+    local body = setmetatable({ List = self._body, _order = 0, _nextOrder = tabboxOrder }, { __index = self._parent })
+    local container = body:DependencyBox({ Depends = selector, Value = index })
+    self._tabs[index] = container
+    if self._selected == 0 then
+        self:SetSelected(index)
+    else
+        self:_paint()
+    end
+    return container
+end
+
+function Tabbox:_paint()
+    for index, button in ipairs(self._buttons) do
+        local on = index == self._selected
+        button.BackgroundColor3 = on and Theme.Accent or Theme.Surface2
+        button.TextColor3 = on and Theme.Background or Theme.Muted
+    end
+end
+
+function Tabbox:SetSelected(index)
+    if type(index) ~= "number" or index < 1 or index > #self._tabs then
+        return false
+    end
+    self._selected = index
+    self:_paint()
+    return true
+end
+
+function Tabbox:GetSelected()
+    return self._selected
+end
+
+-- A video in a groupbox. Video is the asset id and Height sets the height. Playing, Looped and Volume start from opts,
+-- and the handle's SetPlaying, SetLooped, SetVolume and SetVideo change them later. If the client cannot show a
+-- video here, a line says so and the other calls do nothing.
+function Tab:Video(opts)
+    opts = opts or {}
+    local element = {}
+    local height = tonumber(opts.Height) or 160
+    local frame = card(self, "Frame", height, opts)
+    local ok, player = pcall(create, "VideoFrame", {
+        Name = "Video",
+        Size = UDim2.new(1, -16, 1, -16),
+        Position = UDim2.fromOffset(8, 8),
+        BackgroundTransparency = 1,
+        Video = tostring(opts.Video or ""),
+        Looped = opts.Looped == true,
+        Volume = math.clamp(tonumber(opts.Volume) or 0.5, 0, 1),
+        Playing = opts.Playing ~= false,
+        Parent = frame,
+    })
+    if not ok or not player then
+        player = nil
+        create("TextLabel", {
+            Name = "VideoUnavailable",
+            Size = UDim2.new(1, -16, 1, -16),
+            Position = UDim2.fromOffset(8, 8),
+            BackgroundTransparency = 1,
+            Text = "Video is not available here",
+            TextColor3 = Theme.Muted,
+            TextSize = 12,
+            Parent = frame,
+        })
+    end
+    function element:SetVideo(asset)
+        if player then
+            player.Video = tostring(asset or "")
+        end
+        return element
+    end
+    function element:SetPlaying(on)
+        if player then
+            player.Playing = on == true
+        end
+        return element
+    end
+    function element:GetPlaying()
+        return player ~= nil and player.Playing == true
+    end
+    function element:SetLooped(on)
+        if player then
+            player.Looped = on == true
+        end
+        return element
+    end
+    function element:SetVolume(value)
+        if player then
+            player.Volume = math.clamp(tonumber(value) or 0.5, 0, 1)
+        end
+        return element
+    end
+    return finishElement(self, opts, element, frame, "Video")
+end
+
+Tab.CreateVideo = Tab.Video
+Tab.AddVideo = Tab.Video
 
 function Tab:Section(text)
     local visible = not (type(text) == "table" and text.Visible == false)
@@ -2010,6 +2224,45 @@ function Library._attachPress(button, visual)
     end)
     return scale
 end
+-- Gives a button handle an AddButton method: a second button at the right of the same row. reserve(width) makes room
+-- for the sub-buttons, width being the total they take from the right edge, so the title keeps the rest.
+local function attachSubButton(handle, host, reserve)
+    local claimed = 0
+    function handle:AddButton(subOpts)
+        if type(subOpts) == "string" then
+            subOpts = { Name = subOpts }
+        end
+        subOpts = subOpts or {}
+        local width = tonumber(subOpts.Width) or 96
+        claimed = claimed + width + 6
+        reserve(claimed)
+        local sub = create("TextButton", {
+            Name = "SubButton",
+            AutoButtonColor = false,
+            Text = tostring(subOpts.Name or "Button"),
+            TextSize = 12,
+            TextColor3 = Theme.Text,
+            BackgroundColor3 = Theme.Accent,
+            BackgroundTransparency = 0.2,
+            BorderSizePixel = 0,
+            Size = UDim2.new(0, width, 1, -8),
+            Position = UDim2.new(1, -claimed, 0, 4),
+            ZIndex = host.ZIndex + 1,
+            Parent = host,
+        })
+        corner(sub, UDim.new(0, 6))
+        sub.MouseButton1Click:Connect(function()
+            safeCall(subOpts.Callback)
+        end)
+        return {
+            SetText = function(_, value)
+                sub.Text = tostring(value)
+            end,
+        }
+    end
+    return handle
+end
+
 local function rowButton(tab, opts)
     local primary = opts.Style == "Primary"
     local boxHeight = TOUCH and 34 or 28
@@ -2087,15 +2340,27 @@ local function rowButton(tab, opts)
         tween(box, { BackgroundTransparency = restBg }, 0.25)
         tween(boxStroke, primary and { Transparency = 0.4 } or { Color = Theme.Stroke }, 0.25)
     end)
+    local lastPress = nil
     button.MouseButton1Click:Connect(function()
+        if opts.DoubleClick then
+            local now = os.clock()
+            if not lastPress or now - lastPress > 0.4 then
+                lastPress = now
+                return
+            end
+            lastPress = nil
+        end
         safeCall(opts.Callback)
     end)
 
-    return finishElement(tab, opts, {
+    local handle = attachSubButton({
         SetText = function(_, value)
             title.Text = value
         end,
-    }, button, "Button")
+    }, box, function(claimed)
+        row.Position = UDim2.new(0.5, -math.floor(claimed / 2), 0.5, 0)
+    end)
+    return finishElement(tab, opts, handle, button, "Button")
 end
 
 function Tab:Button(opts)
@@ -2150,20 +2415,32 @@ function Tab:Button(opts)
     glowIcon(button, BUTTON_HINT_ICON, primary and Theme.AccentDark or Theme.Muted, UDim2.new(1, -30, 0.5, 0))
 
     Library._attachPress(button)
+    local lastPress = nil
     button.MouseButton1Click:Connect(function()
+        if opts.DoubleClick then
+            local now = os.clock()
+            if not lastPress or now - lastPress > 0.4 then
+                lastPress = now
+                return
+            end
+            lastPress = nil
+        end
         safeCall(opts.Callback)
     end)
 
-    return finishElement(self, opts, {
+    local handle = attachSubButton({
         SetText = function(_, value)
             title.Text = value
         end,
-    }, button, "Button")
+    }, button, function(claimed)
+        title.Size = UDim2.new(1, -(claimed + 20), title.Size.Y.Scale, title.Size.Y.Offset)
+    end)
+    return finishElement(self, opts, handle, button, "Button")
 end
 
 function Tab:Toggle(opts)
     local button, buttonStroke
-    opts, button, buttonStroke = beginElement(self, opts, { Title = "Name", Description = "Desc", CurrentValue = "Default", Value = "Default" }, "TextButton", 56, "Toggle")
+    opts, button, buttonStroke, _, toggleTitle = beginElement(self, opts, { Title = "Name", Description = "Desc", CurrentValue = "Default", Value = "Default" }, "TextButton", 56, "Toggle")
 
     local pill = create("Frame", {
         AnchorPoint = Vector2.new(1, 0.5),
@@ -2245,6 +2522,25 @@ function Tab:Toggle(opts)
     end)
 
     local handle = finishElement(self, opts, self_, button, "Toggle")
+    -- AddKeyPicker puts a key chip inside this row, left of the switch, and binds it to this toggle: the key turns the
+    -- toggle on and off (Toggle mode by default), and the toggle keeps the key in step.
+    handle.AddKeyPicker = function(_, keyOpts)
+        keyOpts = keyOpts or {}
+        local right = 14 + (TOUCH and 44 or 36) + 8
+        if toggleTitle then
+            toggleTitle.Size = UDim2.new(toggleTitle.Size.X.Scale, toggleTitle.Size.X.Offset - (right + 52), toggleTitle.Size.Y.Scale, toggleTitle.Size.Y.Offset)
+        end
+        return self:Keybind({
+            Name = keyOpts.Name or "Key",
+            Default = keyOpts.Default,
+            Mode = keyOpts.Mode or "Toggle",
+            Flag = keyOpts.Flag,
+            Callback = keyOpts.Callback,
+            SyncTo = handle,
+            Host = button,
+            InlineRight = right,
+        })
+    end
     if self_.Value then
         safeCall(opts.Callback, true)
     end
@@ -2574,6 +2870,8 @@ function Tab:Dropdown(opts)
         opts.Default = opts.Default[1]
     end
     local multi = opts.Multi == true
+    -- PC only: press an option and drag over others to set them all to the same state. Touch taps one at a time.
+    local dragSelect = opts.DragSelect ~= false and not TOUCH
     local options = opts.Options or {}
     local frame, frameStroke, height
     opts, frame, frameStroke, height = beginElement(self, opts, {}, "Frame")
@@ -3159,6 +3457,28 @@ function Tab:Dropdown(opts)
         safeCall(opts.Callback, currentValue())
     end
 
+    -- PC multi-select: press a row and drag over others to set them all to the same state.
+    local dragPick = nil
+    local function setPickState(option, on)
+        if (selected[option] == true) == on then
+            return
+        end
+        if on then
+            selected[option] = true
+        else
+            selected[option] = nil
+        end
+        if optionButtons[option] then
+            paintOption(optionButtons[option], true)
+        end
+        commit()
+    end
+    table.insert(window._connections, UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragPick = nil
+        end
+    end))
+
     local function buildOptions()
         local keep = {}
         for index, option in ipairs(options) do
@@ -3235,9 +3555,24 @@ function Tab:Dropdown(opts)
             end
             applyIcon(check, "check")
             local checkScale = create("UIScale", { Parent = check })
+            -- An optional picture beside the option's text: opts.Images maps an option to an asset id.
+            local shift = 0
+            local asset = type(opts.Images) == "table" and opts.Images[option] or nil
+            if asset then
+                create("ImageLabel", {
+                    AnchorPoint = Vector2.new(0, 0.5),
+                    Position = UDim2.new(0, multi and 36 or 14, 0.5, 0),
+                    Size = UDim2.fromOffset(16, 16),
+                    BackgroundTransparency = 1,
+                    Image = tostring(asset),
+                    ScaleType = Enum.ScaleType.Fit,
+                    Parent = row,
+                })
+                shift = 22
+            end
             local text_ = label({
-                Position = UDim2.fromOffset(multi and 36 or 14, 0),
-                Size = UDim2.new(1, multi and -44 or -46, 1, 0),
+                Position = UDim2.fromOffset((multi and 36 or 14) + shift, 0),
+                Size = UDim2.new(1, (multi and -44 or -46) - shift, 1, 0),
                 Text = optionText(option),
                 TextSize = 13,
                 TextColor3 = Theme.Muted,
@@ -3248,10 +3583,21 @@ function Tab:Dropdown(opts)
             local isTap = tapGuard(row, function()
                 return list
             end)
+            local handledPress = false
+            row.InputBegan:Connect(function(input)
+                if dragSelect and multi and input.UserInputType == Enum.UserInputType.MouseButton1 then
+                    handledPress = true
+                    dragPick = { value = selected[option] ~= true }
+                    setPickState(option, dragPick.value)
+                end
+            end)
             row.MouseEnter:Connect(function()
                 -- Touch fires enter without a matching leave; skip the hover.
                 if usingTouch() then
                     return
+                end
+                if dragPick then
+                    setPickState(option, dragPick.value)
                 end
                 entry.Hover = true
                 restRow(entry, 0.15)
@@ -3267,6 +3613,11 @@ function Tab:Dropdown(opts)
                 end
             end)
             row.MouseButton1Click:Connect(function()
+                -- A press that already set this row (see InputBegan) is not a second toggle. Gamepad clicks still toggle.
+                if handledPress then
+                    handledPress = false
+                    return
+                end
                 if not isTap() then
                     return
                 end
@@ -3325,6 +3676,12 @@ function Tab:Dropdown(opts)
         end
     end
 
+    function self_:SetDragSelect(enabled)
+        dragSelect = enabled == true and not TOUCH
+    end
+    function self_:GetDragSelect()
+        return dragSelect
+    end
     function self_:Get()
         return currentValue()
     end
@@ -3346,6 +3703,28 @@ function Tab:Dropdown(opts)
 
     -- A kept pick only counts once its option exists, so a list filled in after a
     -- config load changes the value; the callback runs so scripts see it.
+    -- The option list by the names other libraries use: SetValues replaces it, AddValues appends to it.
+    function self_:SetValues(values, silent)
+        self_:Refresh(values, true, silent)
+        return self_
+    end
+
+    function self_:AddValues(values, silent)
+        local merged = {}
+        for _, option in ipairs(options) do
+            table.insert(merged, option)
+        end
+        for _, option in ipairs(type(values) == "table" and values or { values }) do
+            table.insert(merged, option)
+        end
+        self_:Refresh(merged, true, silent)
+        return self_
+    end
+
+    function self_:GetValues()
+        return options
+    end
+
     function self_:Refresh(newOptions, keepSelection, silent)
         local before = currentValue()
         options = newOptions or {}
@@ -3708,13 +4087,19 @@ end
 
 function Tab:Keybind(opts)
     local frame, frameStroke, _, titleLabel, descLabel
-    opts, frame, frameStroke, _, titleLabel, descLabel = beginElement(self, opts, { Title = "Name", Description = "Desc", CurrentKeybind = "Default", Value = "Default" }, "Frame", 110, "Keybind")
+    local inlineHost = opts.Host
+    if inlineHost then
+        -- Inline: this chip sits inside another row, such as a toggle's, so it makes no row of its own.
+        frame = inlineHost
+    else
+        opts, frame, frameStroke, _, titleLabel, descLabel = beginElement(self, opts, { Title = "Name", Description = "Desc", CurrentKeybind = "Default", Value = "Default" }, "Frame", 110, "Keybind")
+    end
     local compact = metricsOf(self).Compact
     local chipHeight = metricsOf(self).Chip
 
     local chip = create("TextButton", {
         AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, compact and -14 or -10, 0.5, 0),
+        Position = UDim2.new(1, inlineHost and -(opts.InlineRight or 14) or (compact and -14 or -10), 0.5, 0),
         Size = UDim2.fromOffset(44, chipHeight),
         BackgroundColor3 = Theme.Surface,
         BorderSizePixel = 0,
@@ -3725,6 +4110,9 @@ function Tab:Keybind(opts)
     })
     corner(chip, UDim.new(0, 6))
     local chipStroke = stroke(chip)
+    if inlineHost then
+        frame = chip
+    end
     local chipLabel = label({
         Size = UDim2.new(1, 0, 1, 0),
         TextSize = 13,
@@ -3753,7 +4141,9 @@ function Tab:Keybind(opts)
 
     local function fitChip(instant)
         local width = math.max(chipLabel.TextBounds.X + 20, TOUCH and 44 or 36)
-        reserveRight(titleLabel, descLabel, width + (compact and 24 or 20))
+        if titleLabel then
+            reserveRight(titleLabel, descLabel, width + (compact and 24 or 20))
+        end
         if instant then
             chip.Size = UDim2.fromOffset(width, chipHeight)
         else
@@ -3864,7 +4254,9 @@ function Tab:Keybind(opts)
         self_.Listening = false
         render()
         if not wasListening then
+            if frameStroke then
             flashStroke(frameStroke)
+        end
         end
         for _, element in ipairs(self.Window._keybindElements or {}) do
             if element._refreshConflict then
@@ -3900,6 +4292,16 @@ function Tab:Keybind(opts)
         end
     end
 
+    -- SyncTo: while a toggle is set, a change in the key's state sets the toggle, and the toggle sets the state
+    local syncing = false
+    local function pushToggle(on)
+        local target = opts.SyncTo
+        if target ~= nil and not syncing and type(target.Set) == "function" then
+            syncing = true
+            pcall(target.Set, target, on)
+            syncing = false
+        end
+    end
     local function setState(on)
         local changed = false
         if self_.Mode == "Toggle" then
@@ -3910,6 +4312,7 @@ function Tab:Keybind(opts)
             self_.Held = on
         end
         if changed then
+            pushToggle(self_:GetState())
             safeCall(opts.StateChanged, self_:GetState())
         end
     end
@@ -3964,7 +4367,7 @@ function Tab:Keybind(opts)
 
     render()
     task.defer(fitChip, true)
-    self_.Title = titleLabel.Text
+    self_.Title = titleLabel and titleLabel.Text or opts.Name
     self.Window._keybindElements = self.Window._keybindElements or {}
     table.insert(self.Window._keybindElements, self_)
     refreshConflict(false)
@@ -3980,6 +4383,23 @@ function Tab:Keybind(opts)
             return self_.Held == true
         end
         return false
+    end
+    -- Sets the state from outside, for a toggle that drives it. Returns false when the mode keeps no state.
+    function self_:SetState(on)
+        local changed = false
+        if self_.Mode == "Toggle" then
+            changed = self_.Toggled ~= (on == true)
+            self_.Toggled = on == true
+        elseif self_.Mode == "Hold" then
+            changed = self_.Held ~= (on == true)
+            self_.Held = on == true
+        else
+            return false
+        end
+        if changed then
+            safeCall(opts.StateChanged, self_:GetState())
+        end
+        return true
     end
     function self_:GetMode()
         return self_.Mode
@@ -3998,6 +4418,33 @@ function Tab:Keybind(opts)
             self_.Listening = false
             render()
         end
+    end
+    -- SyncTo: a toggle whose value and this key's state follow each other
+    local target = opts.SyncTo
+    if target ~= nil then
+        if type(target.OnChanged) == "function" then
+            target:OnChanged(function(value)
+                if not syncing then
+                    syncing = true
+                    self_:SetState(value == true)
+                    syncing = false
+                end
+            end)
+        end
+        if type(target.Get) == "function" then
+            local okValue, current = pcall(target.Get, target)
+            if okValue and type(current) == "boolean" then
+                self_:SetState(current)
+            end
+        end
+    end
+    -- NoUI: the key stays bound, but its row is not shown
+    if opts.NoUI then
+        frame.Visible = false
+    end
+    -- SetMenuVisibility(false) takes the mode rows out of the right-click and long-press menu
+    function self_:SetMenuVisibility(on)
+        self_._modeOptions = on and MODES or nil
     end
     return finishElement(self, opts, self_, frame, "Keybind")
 end
@@ -8105,6 +8552,8 @@ function Library.Window(_, opts)
         Parent = notifyHolder,
     })
     self.NotifyHolder = notifyHolder
+    self._baseDisplayOrder = gui.DisplayOrder
+    self.Snapping = false
     self._notifyOrder = 0
     self._toasts = {}
     self.MaxNotifications = opts.MaxNotifications or 4
@@ -8310,6 +8759,23 @@ end
 Library.CreateWindow = Library.Window
 
 
+
+function Library:SetNotifySide(side)
+    local window = Library.Windows[#Library.Windows]
+    if window then
+        return window:SetNotifySide(side)
+    end
+    return false
+end
+
+function Library:SetWatermarkVisibility(visible)
+    local window = Library.Windows[#Library.Windows]
+    if window then
+        window:SetWatermarkVisible(visible)
+        return true
+    end
+    return false
+end
 
 function Library:Notify(opts)
     local window = Library.Windows[#Library.Windows]
@@ -9021,6 +9487,7 @@ function Window:_enableDrag()
         if self.KeepOnScreen then
             spot = self:_clampedCentre(spot)
         end
+        spot = self:_snappedCentre(spot)
         if self._clampTween then
             self._clampTween:Cancel()
         end
@@ -9154,9 +9621,9 @@ function Window:_sidebarResize(sidebar, width)
         local room = self.Body.AbsoluteSize.X / self.Scale.Scale - 300
         value = math.floor(math.clamp(value, 150, math.max(math.min(300, room), 150)))
         self.SidebarWidth = value
-        sidebar.Size = UDim2.new(0, value, 1, 0)
+        sidebar.Size = UDim2.new(0, value, 1, -(self._footerBottom or 0))
         self.Content.Position = UDim2.fromOffset(value + 1, 0)
-        self.Content.Size = UDim2.new(1, -(value + 1), 1, 0)
+        self.Content.Size = UDim2.new(1, -(value + 1), 1, -(self._footerBottom or 0))
     end
     self.SetSidebarWidth = function(_, value)
         apply(tonumber(value) or SIDEBAR_WIDTH)
@@ -13244,6 +13711,18 @@ function Tab:ThemeManager(opts)
         themes:Set(nil, true)
         manager:Refresh()
     end)
+
+    -- The contrast of the main text on the panel colour, against the 4.5:1 rule for normal text.
+    local contrast = self:Label({ Name = "Contrast" })
+    local function refreshContrast()
+        local report = Library:GetContrastReport()
+        local text = string.format("Text contrast %.1f:1 %s", report.Ratio, report.Passes and "(OK)" or "(low: needs 4.5:1)")
+        if contrast._frame then
+            contrast._frame.Text = text
+        end
+    end
+    refreshContrast()
+    self.Window:_listen("Render", refreshContrast, contrast)
 
     refreshStatus()
     return manager
@@ -23110,6 +23589,404 @@ function Window:_refreshKeybindList()
         row.Mode.Text = binding.Mode == "Hold" and "hold" or "toggle"
         row.Key.Text = Library._comboText(binding.Key, binding.Mods)
     end
+end
+
+-- Notifications on the left or the right side of the screen (right by default).
+function Window:SetNotifySide(side)
+    local holder = self.NotifyHolder
+    if not holder then
+        return false
+    end
+    if side == "Left" then
+        holder.AnchorPoint = Vector2.new(0, 1)
+        holder.Position = UDim2.new(0, 20, 1, -20)
+    else
+        holder.AnchorPoint = Vector2.new(1, 1)
+        holder.Position = UDim2.new(1, -20, 1, -20)
+    end
+    self.NotifySide = side == "Left" and "Left" or "Right"
+    return true
+end
+
+-- Keeps the window in front of the other windows (true), or puts it back in its normal order (false).
+function Window:SetAlwaysOnTop(on)
+    if not self.Gui then
+        return false
+    end
+    self.Gui.DisplayOrder = on and 30000 or (self._baseDisplayOrder or 999)
+    self.AlwaysOnTop = on == true
+    return true
+end
+
+-- While on, a dragged window snaps to a screen edge when it comes within 16 px of it.
+function Window:SetSnapping(on)
+    self.Snapping = on == true
+    return self.Snapping
+end
+
+-- The centre to drop a window at, pulled onto the screen edges when snapping is on.
+function Window:_snappedCentre(spot)
+    if not self.Snapping then
+        return spot
+    end
+    local half = self.Root.AbsoluteSize / 2
+    local screen = self.Gui.AbsoluteSize
+    local x, y = spot.X, spot.Y
+    local near = 16
+    if math.abs(x - half.X) <= near then
+        x = half.X
+    elseif math.abs(x + half.X - screen.X) <= near then
+        x = screen.X - half.X
+    end
+    if math.abs(y - half.Y) <= near then
+        y = half.Y
+    elseif math.abs(y + half.Y - screen.Y) <= near then
+        y = screen.Y - half.Y
+    end
+    return Vector2.new(x, y)
+end
+
+-- A footer line at the bottom of the window. Setting one takes FOOTER_HEIGHT pixels from the sidebar and the content.
+local FOOTER_HEIGHT = 22
+function Window:SetFooter(text)
+    if text == nil or text == "" then
+        self._footerText = nil
+        self._footerBottom = 0
+        if self._footer then
+            self._footer.Visible = false
+        end
+    else
+        if not self._footer then
+            self._footer = create("Frame", {
+                Name = "Footer",
+                Size = UDim2.new(1, 0, 0, FOOTER_HEIGHT),
+                Position = UDim2.new(0, 0, 1, -FOOTER_HEIGHT),
+                BackgroundColor3 = Theme.Surface,
+                BackgroundTransparency = 0.2,
+                BorderSizePixel = 0,
+                ZIndex = 4,
+                Parent = self.Body,
+            })
+            self._footerLabel = create("TextLabel", {
+                Name = "FooterText",
+                Size = UDim2.new(1, -20, 1, 0),
+                Position = UDim2.fromOffset(10, 0),
+                BackgroundTransparency = 1,
+                Text = "",
+                TextColor3 = Theme.Muted,
+                TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 5,
+                Parent = self._footer,
+            })
+        end
+        self._footer.Visible = true
+        self._footerLabel.Text = tostring(text)
+        self._footerText = tostring(text)
+        self._footerBottom = FOOTER_HEIGHT
+    end
+    local width = self.SidebarWidth or SIDEBAR_WIDTH
+    if self.Sidebar then
+        self.Sidebar.Size = UDim2.new(0, width, 1, -(self._footerBottom or 0))
+    end
+    if self.Content then
+        self.Content.Size = UDim2.new(1, -(width + 1), 1, -(self._footerBottom or 0))
+    end
+    return self
+end
+
+function Window:GetFooter()
+    return self._footerText
+end
+
+-- A tab whose page is free for your own frames: tab.Container is the page, and groupboxes are added as usual.
+function Window:AddCustomTab(opts, icon)
+    local tab = self:Tab(opts, icon)
+    tab.Container = tab._page
+    return tab
+end
+
+-- A tab that lists every keybind in the window: its name, its key, its mode, and "on" while it is on.
+-- Keybinds made later are added when they appear.
+function Window:AddKeyTab(opts, icon)
+    opts = opts or {}
+    local tab = self:Tab({ Name = opts.Name or "Keybinds", Icon = opts.Icon or icon or "zap" })
+    local group = tab:AddLeftGroupbox({ Name = "Keybinds", Icon = "zap" })
+    tab.KeyRows = {}
+    local rowFor = {}
+    local function describe(element)
+        local text = string.format("%s   %s   %s", tostring(element._searchName or "Keybind"), tostring(element:Get()), element:GetMode())
+        if element:GetState() then
+            text = text .. "   on"
+        end
+        return text
+    end
+    local function refresh()
+        for _, element in ipairs(self._valueElements or {}) do
+            if element._type == "Keybind" and rowFor[element] == nil and element.GetMode ~= nil then
+                local row = group:CreateLabel({ Name = describe(element) })
+                rowFor[element] = row
+                table.insert(tab.KeyRows, row)
+            end
+        end
+        for element, row in pairs(rowFor) do
+            if row._frame then
+                row._frame.Text = describe(element)
+            end
+        end
+    end
+    refresh()
+    self:_listen("Render", refresh, tab)
+    return tab
+end
+
+-- A loading overlay over the window: a title, a progress bar (SetProgress takes 0 to 1) and a line of text.
+function Window:CreateLoading(opts)
+    opts = opts or {}
+    local overlay = create("Frame", {
+        Name = "Loading",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Theme.Background,
+        BackgroundTransparency = 0.15,
+        BorderSizePixel = 0,
+        ZIndex = 50,
+        Parent = self.Body,
+    })
+    local title = create("TextLabel", {
+        Name = "LoadingTitle",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, -26),
+        Size = UDim2.new(1, -40, 0, 22),
+        BackgroundTransparency = 1,
+        Text = tostring(opts.Title or "Loading"),
+        TextColor3 = Theme.Text,
+        TextSize = 16,
+        ZIndex = 51,
+        Parent = overlay,
+    })
+    local track = create("Frame", {
+        Name = "Track",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 4),
+        Size = UDim2.new(0.6, 0, 0, 6),
+        BackgroundColor3 = Theme.Surface3,
+        BorderSizePixel = 0,
+        ZIndex = 51,
+        Parent = overlay,
+    })
+    corner(track, UDim.new(1, 0))
+    local bar = create("Frame", {
+        Name = "Bar",
+        Size = UDim2.new(0, 0, 1, 0),
+        BackgroundColor3 = Theme.Accent,
+        BorderSizePixel = 0,
+        ZIndex = 52,
+        Parent = track,
+    })
+    corner(bar, UDim.new(1, 0))
+    local line = create("TextLabel", {
+        Name = "LoadingText",
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0.5, 20),
+        Size = UDim2.new(1, -40, 0, 18),
+        BackgroundTransparency = 1,
+        Text = tostring(opts.Text or ""),
+        TextColor3 = Theme.Muted,
+        TextSize = 12,
+        ZIndex = 51,
+        Parent = overlay,
+    })
+    local loader = { _overlay = overlay, _bar = bar, _title = title, _line = line, _progress = 0 }
+    function loader:SetProgress(value)
+        self._progress = math.clamp(tonumber(value) or 0, 0, 1)
+        self._bar.Size = UDim2.new(self._progress, 0, 1, 0)
+        return self
+    end
+    function loader:GetProgress()
+        return self._progress
+    end
+    function loader:SetText(text)
+        self._line.Text = tostring(text or "")
+        return self
+    end
+    function loader:SetTitle(text)
+        self._title.Text = tostring(text or "")
+        return self
+    end
+    function loader:Finish()
+        if self._overlay then
+            self._overlay:Destroy()
+            self._overlay = nil
+        end
+        return self
+    end
+    loader:SetProgress(opts.Progress or 0)
+    return loader
+end
+
+-- Makes a GuiObject draggable with the mouse or a finger. A press that moves only a few pixels is a click, so
+-- onClick runs only for a press that did not move.
+local function makeDraggable(gui, onClick)
+    local dragging, moved = false, false
+    local origin, startPos = nil, nil
+    local function at(input)
+        local p = input.Position
+        return Vector2.new(p.X, p.Y)
+    end
+    gui.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging, moved = true, false
+            origin = at(input)
+            startPos = gui.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if not dragging then
+            return
+        end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+        local now = at(input)
+        local dx, dy = now.X - origin.X, now.Y - origin.Y
+        if not moved and math.abs(dx) + math.abs(dy) > 4 then
+            moved = true
+        end
+        if moved then
+            gui.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + dx, startPos.Y.Scale, startPos.Y.Offset + dy)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if not dragging then
+            return
+        end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+            if not moved and onClick then
+                safeCall(onClick)
+            end
+        end
+    end)
+end
+
+-- A floating button inside the window. Drag it anywhere in the window; a press that does not move runs Callback.
+function Window:AddDraggableButton(opts)
+    if type(opts) == "string" then
+        opts = { Name = opts }
+    end
+    opts = opts or {}
+    local button = create("TextButton", {
+        Name = "DraggableButton",
+        Position = UDim2.fromOffset(tonumber(opts.X) or 24, tonumber(opts.Y) or 24),
+        Size = UDim2.fromOffset(tonumber(opts.Width) or 120, tonumber(opts.Height) or 34),
+        AutoButtonColor = false,
+        Text = tostring(opts.Name or "Button"),
+        TextSize = 13,
+        TextColor3 = Theme.Text,
+        BackgroundColor3 = Theme.Surface2,
+        BorderSizePixel = 0,
+        ZIndex = 40,
+        Parent = self.Body,
+    })
+    corner(button, UDim.new(0, 8))
+    stroke(button, Theme.Stroke, 0)
+    makeDraggable(button, function()
+        safeCall(opts.Callback)
+    end)
+    return {
+        _frame = button,
+        SetText = function(_, value)
+            button.Text = tostring(value)
+        end,
+    }
+end
+
+-- A floating label inside the window, moved by dragging it.
+function Window:AddDraggableLabel(opts)
+    if type(opts) == "string" then
+        opts = { Name = opts }
+    end
+    opts = opts or {}
+    local tag = create("TextLabel", {
+        Name = "DraggableLabel",
+        Position = UDim2.fromOffset(tonumber(opts.X) or 24, tonumber(opts.Y) or 24),
+        Size = UDim2.fromOffset(tonumber(opts.Width) or 140, tonumber(opts.Height) or 26),
+        BackgroundColor3 = Theme.Surface2,
+        BackgroundTransparency = 0.1,
+        BorderSizePixel = 0,
+        Text = tostring(opts.Name or opts.Text or ""),
+        TextColor3 = Theme.Text,
+        TextSize = 12,
+        ZIndex = 40,
+        Parent = self.Body,
+    })
+    corner(tag, UDim.new(0, 6))
+    makeDraggable(tag, nil)
+    return {
+        _frame = tag,
+        SetText = function(_, value)
+            tag.Text = tostring(value)
+        end,
+    }
+end
+
+-- Attaches a right-click menu to a GuiObject. items is a list of {Name = "...", Callback = function() end}.
+-- The menu opens where the right click was; choosing an item runs its callback and closes the menu.
+function Window:AddContextMenu(target, items)
+    local window = self
+    local menu = nil
+    local function close()
+        if menu then
+            menu:Destroy()
+            menu = nil
+        end
+    end
+    target.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton2 then
+            return
+        end
+        close()
+        local origin = window.Body.AbsolutePosition or Vector2.new(0, 0)
+        local at = input.Position
+        local frame = create("Frame", {
+            Name = "ContextMenu",
+            Position = UDim2.fromOffset(at.X - origin.X, at.Y - origin.Y),
+            Size = UDim2.fromOffset(170, 8 + #(items or {}) * 28),
+            BackgroundColor3 = Theme.Surface,
+            BorderSizePixel = 0,
+            ZIndex = 60,
+            Parent = window.Body,
+        })
+        corner(frame, UDim.new(0, 8))
+        stroke(frame, Theme.Stroke, 0)
+        create("UIListLayout", {
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 2),
+            Parent = frame,
+        })
+        for index, item in ipairs(items or {}) do
+            local row = create("TextButton", {
+                Name = "ContextItem",
+                AutoButtonColor = false,
+                Text = tostring(item.Name or "Item"),
+                TextSize = 12,
+                TextColor3 = Theme.Text,
+                BackgroundColor3 = Theme.Surface2,
+                BackgroundTransparency = 0.3,
+                BorderSizePixel = 0,
+                Size = UDim2.new(1, -8, 0, 26),
+                LayoutOrder = index,
+                ZIndex = 61,
+                Parent = frame,
+            })
+            row.MouseButton1Click:Connect(function()
+                close()
+                safeCall(item.Callback)
+            end)
+        end
+        menu = frame
+    end)
+    return target
 end
 
 function Window:Notify(opts)
