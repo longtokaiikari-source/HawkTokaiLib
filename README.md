@@ -2119,4 +2119,4 @@ dep:CreateToggle({ Name = "Shown when A and B are on" })
 
 ## Toggle with an inline key
 
-`toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key on the toggle's own row, left of the switch. Pressing the key turns the toggle on and off, and changing the toggle changes the key's state to match. Modes work as they do for a keybind: `Toggle` (the default here), `Press`, `Hold` and `Always`. Right-click the key chip to change its mode. The settings-panel form is still available as `toggle:AddSettings():AddKeyPicker(...)`.
+`toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key on the toggle's own row, at its right edge. The switch moves to the left, next to the name. Pressing the key turns the toggle on and off, and changing the toggle changes the key's state to match. Modes work as they do for a keybind: `Toggle` (the default here), `Press`, `Hold` and `Always`. Right-click the key chip to change its mode. The settings-panel form is still available as `toggle:AddSettings():AddKeyPicker(...)`.

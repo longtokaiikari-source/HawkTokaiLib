@@ -420,7 +420,7 @@ end
 do
     local Lab = Window:CreateTab({ Name = "Lab", Desc = "Every new feature", Icon = "list-checks" })
 
-    -- A key on the toggle's own row: it sits left of the switch and turns the toggle on and off.
+    -- A key on the toggle's own row: the switch sits next to the name, the key sits at the right edge, and the key turns the toggle on and off.
     local keys = Lab:AddLeftGroupbox({ Name = "Toggle with an inline key", Icon = "mouse-pointer-click" })
     local autoFire = keys:CreateToggle({
         Name = "Auto fire",
@@ -551,20 +551,10 @@ do
 
     -- Custom tab: its Container is a plain frame, so any GUI you make can go in it.
     local Custom = Window:AddCustomTab({ Name = "Custom", Icon = "layout-grid" })
-    local banner = Instance.new("TextLabel")
-    banner.Size = UDim2.new(1, -20, 0, 60)
-    banner.Position = UDim2.fromOffset(10, 10)
-    banner.BackgroundTransparency = 1
-    banner.TextWrapped = true
-    banner.TextSize = 14
-    banner.Text = "This page is a custom tab. Its Container is a plain frame, so any GUI you make can go here."
-    banner.Parent = Custom.Container
 
     -- Key tab: every keybind in the window with its key, its mode and whether it is on. Keybinds made later show up too.
     Window:AddKeyTab({ Name = "Keys", Icon = "zap" })
 
-    -- Footer: a line along the bottom of the window.
-    Window:SetFooter("Lab build: every card on the Lab page is a new feature")
 end
 
 

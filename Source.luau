@@ -2493,7 +2493,7 @@ end
 
 function Tab:Toggle(opts)
     local button, buttonStroke
-    opts, button, buttonStroke, _, toggleTitle = beginElement(self, opts, { Title = "Name", Description = "Desc", CurrentValue = "Default", Value = "Default" }, "TextButton", 56, "Toggle")
+    opts, button, buttonStroke, _, toggleTitle, toggleDesc = beginElement(self, opts, { Title = "Name", Description = "Desc", CurrentValue = "Default", Value = "Default" }, "TextButton", 56, "Toggle")
 
     local pill = create("Frame", {
         AnchorPoint = Vector2.new(1, 0.5),
@@ -2575,14 +2575,30 @@ function Tab:Toggle(opts)
     end)
 
     local handle = finishElement(self, opts, self_, button, "Toggle")
-    -- AddKeyPicker puts a key chip inside this row, left of the switch, and binds it to this toggle: the key turns the
-    -- toggle on and off (Toggle mode by default), and the toggle keeps the key in step.
+    -- AddKeyPicker puts a key chip at the right edge of this row and binds it to this toggle: the key turns the toggle
+    -- on and off (Toggle mode by default), and the toggle keeps the key in step. The switch moves to the left, next to
+    -- the name, so the name and the switch sit on the left and the key on the right.
     handle.AddKeyPicker = function(_, keyOpts)
         keyOpts = keyOpts or {}
-        local right = 14 + (TOUCH and 44 or 36) + 8
-        if toggleTitle then
-            toggleTitle.Size = UDim2.new(toggleTitle.Size.X.Scale, toggleTitle.Size.X.Offset - (right + 52), toggleTitle.Size.Y.Scale, toggleTitle.Size.Y.Offset)
+        local pillWidth = TOUCH and 44 or 36
+        local nameX = 14 + pillWidth + 10
+        local keyReserve = 14 + 44 + 8
+        pill.AnchorPoint = Vector2.new(0, 0.5)
+        pill.Position = UDim2.new(0, 14, 0.5, 0)
+        local function placeName(text)
+            if not text then
+                return
+            end
+            local anchorY = text.AnchorPoint and text.AnchorPoint.Y or 0
+            local posY = text.Position or UDim2.new(0, 0, 0, 0)
+            local sizeY = text.Size or UDim2.new(1, 0, 0, 20)
+            text.TextXAlignment = Enum.TextXAlignment.Left
+            text.AnchorPoint = Vector2.new(0, anchorY)
+            text.Position = UDim2.new(0, nameX, posY.Y.Scale, posY.Y.Offset)
+            text.Size = UDim2.new(1, -(nameX + keyReserve), sizeY.Y.Scale, sizeY.Y.Offset)
         end
+        placeName(toggleTitle)
+        placeName(toggleDesc)
         return self:Keybind({
             Name = keyOpts.Name or ((toggleTitle and toggleTitle.Text ~= "" and toggleTitle.Text or "Toggle") .. " key"),
             Default = keyOpts.Default,
@@ -2591,7 +2607,7 @@ function Tab:Toggle(opts)
             Callback = keyOpts.Callback,
             SyncTo = handle,
             Host = button,
-            InlineRight = right,
+            InlineRight = 14,
         })
     end
     if self_.Value then

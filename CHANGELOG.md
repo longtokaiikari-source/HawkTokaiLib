@@ -78,7 +78,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Context menu: `Window:AddContextMenu(target, items)` opens a right-click menu of `{Name, Callback}` items on any GuiObject.
 - Video: `box:Video(opts)` with `SetVideo`, `SetPlaying`, `GetPlaying`, `SetLooped` and `SetVolume`. It shows a line of text where the client cannot make a VideoFrame.
 - Dropdown: `SetValues(list)` replaces the options, `AddValues(list or value)` appends to them, and `GetValues()` returns them. `Images = {[option] = assetId}` puts a picture beside an option.
-- Toggle with an inline key: `toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key chip on the toggle's own row, left of the switch. The key turns the toggle on and off, and the toggle keeps the key in step. The key's mode can be changed like any keybind's.
+- Toggle with an inline key: `toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key chip on the toggle's own row, at its right edge, and the switch moves to the left next to the name. The key turns the toggle on and off, and the toggle keeps the key in step. The key's mode can be changed like any keybind's.
 
 ### Changed
 
@@ -112,6 +112,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Example.luau has a Lab tab with one card for each feature added in this round.
 - Sub-buttons are tiles of their own at the right of the button: the same height, a gap between them, neutral unless `Style = "Primary"`. The main button keeps its own tile.
 - Tabbox tabs use the sub tab look: text on no box, with a rounded highlight behind the selected tab.
+- Example.luau: the Custom page shows no banner line, and the footer line is no longer set in the example.
 
 ### Fixed
 
