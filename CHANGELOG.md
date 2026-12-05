@@ -110,6 +110,8 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Normal and compact buttons share one sub-button helper; a button without sub-buttons looks and behaves as before.
 - `toggle:AddKeyPicker` puts its key on the toggle's row now, not in the settings panel. The panel form is still there as `toggle:AddSettings():AddKeyPicker(...)`.
 - Example.luau has a Lab tab with one card for each feature added in this round.
+- Sub-buttons are tiles of their own at the right of the button: the same height, a gap between them, neutral unless `Style = "Primary"`. The main button keeps its own tile.
+- Tabbox tabs use the sub tab look: text on no box, with a rounded highlight behind the selected tab.
 
 ### Fixed
 
@@ -148,6 +150,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - A second finger on the 3D preview no longer counts as a double tap, so it no longer resets the view.
 - Floating buttons and labels (`Window:AddDraggableButton`, `Window:AddDraggableLabel`) sit in the content area instead of over the sidebar, and stay inside it while they are dragged.
 - Tabbox tabs keep light text in both states. The selected tab gets a lighter tile, an accent border and an accent line, the same mark the main tabs use.
+- The example's Lab tab no longer shows the floating button and label over other controls. `AddDraggableButton` and `AddDraggableLabel` are still in the library.
 
 ### Removed
 

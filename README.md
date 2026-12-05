@@ -2106,7 +2106,7 @@ dep:CreateToggle({ Name = "Shown when A and B are on" })
 
 ## More elements
 
-- Sub-button: `local main = box:CreateButton({Name = "Apply", Callback = apply})` then `main:AddButton({Name = "Reset", Callback = reset})` puts a second button on the same row.
+- Sub-button: `local main = box:CreateButton({Name = "Apply", Callback = apply})` then `main:AddButton({Name = "Reset", Callback = reset})` puts a second button in its own tile on the same row. Add `Style = "Primary"` to fill it with the accent.
 - Footer: `Window:SetFooter("Build 1.2")` shows a line at the bottom of the window. `Window:SetFooter(nil)` removes it.
 - Custom tab: `local tab = Window:AddCustomTab({Name = "Custom"})`, then parent your own frames into `tab.Container`.
 - Key tab: `Window:AddKeyTab({Name = "Keys"})` lists the window's keybinds with their keys, modes and on state.

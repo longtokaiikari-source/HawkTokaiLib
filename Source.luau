@@ -1463,7 +1463,7 @@ function Tab:AddTabbox(opts)
     })
     local bar = create("Frame", {
         Name = "TabBar",
-        Size = UDim2.new(1, 0, 0, 26),
+        Size = UDim2.new(1, 0, 0, 32),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         LayoutOrder = 1,
@@ -1497,7 +1497,8 @@ function Tab:AddTabbox(opts)
         _tabs = {},
         _buttons = {},
         _strokes = {},
-        _indicators = {},
+        _pills = {},
+        _labels = {},
         _selected = 0,
         _order = 0,
     }, Tabbox)
@@ -1511,38 +1512,58 @@ function Tabbox:AddTab(opts)
     opts = opts or {}
     local index = #self._tabs + 1
     local name = opts.Name or ("Tab " .. index)
-    -- The button is a card in the bar, so it has the same look as the rest of the interface.
-    local bar = setmetatable({ List = self._bar, _order = 0, _nextOrder = tabboxOrder }, { __index = self._parent })
-    local button, buttonStroke = card(bar, "TextButton", 28, { Name = name })
-    button.Text = name
-    button.FontFace = Fonts.Regular
-    button.TextSize = 13
-    button.Size = UDim2.new(0, 0, 0, 28)
-    button.AutomaticSize = Enum.AutomaticSize.X
-    create("UIPadding", {
-        PaddingLeft = UDim.new(0, 12),
-        PaddingRight = UDim.new(0, 12),
-        Parent = button,
-    })
-    -- The line under the selected tab, the same mark the main tabs use.
-    local indicator = create("Frame", {
-        Name = "TabIndicator",
-        AnchorPoint = Vector2.new(0.5, 1),
-        Position = UDim2.new(0.5, 0, 1, -1),
-        Size = UDim2.new(1, -20, 0, 2),
-        BackgroundColor3 = Theme.Accent,
+    -- The tab looks like a sub tab: text on no box, and a rounded highlight behind the selected one.
+    local button = create("TextButton", {
+        Name = "TabButton",
+        AutoButtonColor = false,
+        Text = "",
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ZIndex = button.ZIndex + 1,
+        Size = UDim2.new(0, 0, 0, 32),
+        AutomaticSize = Enum.AutomaticSize.X,
+        LayoutOrder = index,
+        Parent = self._bar,
+    })
+    padding(button, 14, 14)
+    local pill = create("Frame", {
+        Name = "Highlight",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Theme.Surface3,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 1,
         Parent = button,
     })
-    corner(indicator, UDim.new(1, 0))
+    corner(pill, UDim.new(0, 8))
+    local pillStroke = stroke(pill, Theme.Stroke)
+    pillStroke.Transparency = 1
+    local text = label({
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        Text = name,
+        TextSize = 13,
+        TextColor3 = Theme.Muted,
+        TextTruncate = Enum.TextTruncate.None,
+        ZIndex = 2,
+        Parent = button,
+    })
+    button.MouseEnter:Connect(function()
+        if self._selected ~= index then
+            tween(text, { TextColor3 = Theme.Text }, 0.12)
+        end
+    end)
+    button.MouseLeave:Connect(function()
+        if self._selected ~= index then
+            tween(text, { TextColor3 = Theme.Muted }, 0.2)
+        end
+    end)
     button.MouseButton1Click:Connect(function()
         self:SetSelected(index)
     end)
     self._buttons[index] = button
-    self._strokes[index] = buttonStroke
-    self._indicators[index] = indicator
+    self._pills[index] = pill
+    self._strokes[index] = pillStroke
+    self._labels[index] = text
     -- The tab's controls are a dependency box that shows while this tab is the selected one.
     local selector = {
         Get = function()
@@ -1561,22 +1582,11 @@ function Tabbox:AddTab(opts)
 end
 
 function Tabbox:_paint()
-    for index, button in ipairs(self._buttons) do
+    for index in ipairs(self._buttons) do
         local on = index == self._selected
-        -- Text stays light on both states; the selected tab gets a lighter tile, an accent border and the line.
-        button.BackgroundColor3 = on and Theme.Surface3 or Theme.Surface2
-        button.BackgroundTransparency = on and 0 or 0.25
-        button.TextColor3 = Theme.Text
-        button.TextTransparency = on and 0 or 0.35
-        local border = self._strokes[index]
-        if border then
-            border.Color = on and Theme.Accent or Theme.Stroke
-            border.Transparency = on and 0.25 or 0
-        end
-        local indicator = self._indicators[index]
-        if indicator then
-            indicator.BackgroundTransparency = on and 0 or 1
-        end
+        self._pills[index].BackgroundTransparency = on and 0.35 or 1
+        self._strokes[index].Transparency = on and 0 or 1
+        self._labels[index].TextColor3 = on and Theme.Text or Theme.Muted
     end
 end
 
@@ -2254,33 +2264,46 @@ function Library._attachPress(button, visual)
     end)
     return scale
 end
--- Gives a button handle an AddButton method: a second button at the right of the same row. reserve(width) makes room
--- for the sub-buttons, width being the total they take from the right edge, so the title keeps the rest.
-local function attachSubButton(handle, host, reserve)
-    local claimed = 0
+-- Gives a button handle an AddButton method. A sub-button is a tile of its own, at the right of the row and the same
+-- height as the main button, with a gap between them. layout = {Inset, Gap, Top, Height}. reserve(total) makes room for
+-- the sub-buttons, total being their width from the right edge, gaps included.
+local function attachSubButton(handle, host, reserve, layout)
+    local span, count = 0, 0
     function handle:AddButton(subOpts)
         if type(subOpts) == "string" then
             subOpts = { Name = subOpts }
         end
         subOpts = subOpts or {}
         local width = tonumber(subOpts.Width) or 96
-        claimed = claimed + width + 6
-        reserve(claimed)
+        local primary = subOpts.Style == "Primary"
+        local lead = count > 0 and layout.Gap or 0
+        local left = -(layout.Inset + span + lead + width)
+        span = span + lead + width
+        count = count + 1
+        reserve(span + layout.Gap)
         local sub = create("TextButton", {
             Name = "SubButton",
             AutoButtonColor = false,
             Text = tostring(subOpts.Name or "Button"),
-            TextSize = 12,
-            TextColor3 = Theme.Text,
-            BackgroundColor3 = Theme.Accent,
-            BackgroundTransparency = 0.2,
+            FontFace = Fonts.Regular,
+            TextSize = 13,
+            TextColor3 = primary and Theme.AccentDark or Theme.Text,
+            BackgroundColor3 = primary and Theme.Accent or Theme.Surface3,
+            BackgroundTransparency = primary and 0.12 or 0.45,
             BorderSizePixel = 0,
-            Size = UDim2.new(0, width, 1, -8),
-            Position = UDim2.new(1, -claimed, 0, 4),
+            Size = UDim2.new(0, width, 0, layout.Height),
+            Position = UDim2.new(1, left, 0, layout.Top),
             ZIndex = host.ZIndex + 1,
             Parent = host,
         })
         corner(sub, UDim.new(0, 6))
+        local border = stroke(sub, primary and Theme.Accent or Theme.Stroke, primary and 0.4 or 0)
+        sub.MouseEnter:Connect(function()
+            tween(border, { Color = Theme.Accent }, 0.12)
+        end)
+        sub.MouseLeave:Connect(function()
+            tween(border, { Color = primary and Theme.Accent or Theme.Stroke }, 0.2)
+        end)
         sub.MouseButton1Click:Connect(function()
             safeCall(subOpts.Callback)
         end)
@@ -2387,9 +2410,9 @@ local function rowButton(tab, opts)
         SetText = function(_, value)
             title.Text = value
         end,
-    }, box, function(claimed)
-        row.Position = UDim2.new(0.5, -math.floor(claimed / 2), 0.5, 0)
-    end)
+    }, button, function(total)
+        box.Size = UDim2.new(1, -(28 + total), 0, boxHeight)
+    end, { Inset = 14, Gap = 6, Top = 3, Height = boxHeight })
     return finishElement(tab, opts, handle, button, "Button")
 end
 
@@ -2462,9 +2485,9 @@ function Tab:Button(opts)
         SetText = function(_, value)
             title.Text = value
         end,
-    }, button, function(claimed)
-        title.Size = UDim2.new(1, -(claimed + 20), title.Size.Y.Scale, title.Size.Y.Offset)
-    end)
+    }, button, function(total)
+        title.Size = UDim2.new(1, -(total + 20), title.Size.Y.Scale, title.Size.Y.Offset)
+    end, { Inset = 10, Gap = 6, Top = 4, Height = height - 8 })
     return finishElement(self, opts, handle, button, "Button")
 end
 

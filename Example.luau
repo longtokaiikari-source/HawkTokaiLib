@@ -530,8 +530,8 @@ do
     media:CreateButton({ Name = "Pause", Callback = function() clip:SetPlaying(false) end })
     media:CreateButton({ Name = "Quieter", Callback = function() clip:SetVolume(0.2) end })
 
-    -- Loading screen and floating widgets. The loading screen covers this window until it is finished.
-    local floating = Lab:AddRightGroupbox({ Name = "Loading and floating widgets", Icon = "timer" })
+    -- Loading screen. It covers this window until it is finished.
+    local floating = Lab:AddRightGroupbox({ Name = "Loading screen", Icon = "timer" })
     floating:CreateButton({
         Name = "Show loading screen",
         Callback = function()
@@ -547,15 +547,6 @@ do
             end)
         end,
     })
-    Window:AddDraggableButton({
-        Name = "Open Lab",
-        X = 40,
-        Y = 140,
-        Callback = function()
-            Library:Notify({ Title = "Floating button", Content = "Clicked without moving it", Duration = 1.5 })
-        end,
-    })
-    Window:AddDraggableLabel({ Name = "Drag me", X = 40, Y = 180 })
     floating:CreateLabel({ Name = "The text contrast warning is in Settings > Themes." })
 
     -- Custom tab: its Container is a plain frame, so any GUI you make can go in it.
