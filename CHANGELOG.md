@@ -109,6 +109,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - The sidebar and the content stay clear of the footer when the sidebar is resized.
 - Normal and compact buttons share one sub-button helper; a button without sub-buttons looks and behaves as before.
 - `toggle:AddKeyPicker` puts its key on the toggle's row now, not in the settings panel. The panel form is still there as `toggle:AddSettings():AddKeyPicker(...)`.
+- Example.luau has a Lab tab with one card for each feature added in this round.
 
 ### Fixed
 

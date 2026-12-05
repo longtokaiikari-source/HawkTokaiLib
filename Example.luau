@@ -27,6 +27,7 @@ end
       Main        a typical feature tab: sub tabs, groupboxes and controls
       Status      live readouts: statuses, status lists and dependent controls
       Elements    one of every element as a full-width card
+      Lab         every feature from the latest build, one card each
       Popups      notifications, confirms and dialogs
       Cloud       a shared config browser backed by an in-memory store
       ESP         one page for each ESP feature, ESP for one model you pick, and a preview
@@ -410,6 +411,171 @@ do
         end
     end)
 end
+
+--------------------------------------------------------------------------------
+-- Lab: every feature from the latest build, one card each. Asset ids marked
+-- "replace" are placeholders: put your own rbxassetid there to test the video and the picture.
+--------------------------------------------------------------------------------
+
+do
+    local Lab = Window:CreateTab({ Name = "Lab", Desc = "Every new feature", Icon = "list-checks" })
+
+    -- A key on the toggle's own row: it sits left of the switch and turns the toggle on and off.
+    local keys = Lab:AddLeftGroupbox({ Name = "Toggle with an inline key", Icon = "mouse-pointer-click" })
+    local autoFire = keys:CreateToggle({
+        Name = "Auto fire",
+        CurrentValue = false,
+        Flag = "LabAutoFire",
+        Callback = function(Value)
+            Library:Notify({ Title = "Auto fire", Content = Value and "On" or "Off", Duration = 1.5 })
+        end,
+    })
+    autoFire:AddKeyPicker({ Default = "F", Mode = "Toggle" }) -- press F to switch it; right-click the key to change its mode
+
+    local sprint = keys:CreateToggle({ Name = "Sprint", CurrentValue = false, Flag = "LabSprint" })
+    sprint:AddKeyPicker({ Default = "LeftShift", Mode = "Hold" }) -- on while Left Shift is held
+
+    keys:CreateKeybind({
+        Name = "Stop everything",
+        CurrentKeybind = "Y",
+        Flag = "LabStop",
+        Callback = function()
+            Library:Notify({ Title = "Stop", Content = "Stop key pressed", Duration = 1.5 })
+        end,
+    })
+
+    -- Tabbox: a row of tabs in one groupbox. Each tab takes the same controls as a groupbox.
+    local layout = Lab:AddRightGroupbox({ Name = "Tabbox", Icon = "sliders-horizontal" })
+    local tabbox = layout:AddTabbox()
+    local aim = tabbox:AddTab("Aim")
+    aim:CreateToggle({ Name = "Aim assist", CurrentValue = true, Flag = "LabAimAssist" })
+    aim:CreateSlider({
+        Name = "Smoothing",
+        Range = { 0, 100 },
+        Increment = 1,
+        Suffix = "%",
+        CurrentValue = 40,
+        Flag = "LabSmoothing",
+    })
+    local visuals = tabbox:AddTab("Visuals")
+    visuals:CreateToggle({ Name = "Boxes", CurrentValue = false, Flag = "LabBoxes" })
+    visuals:CreateLabel({ Name = "Only the selected tab's controls are shown." })
+    local misc = tabbox:AddTab("Misc")
+    misc:CreateButton({
+        Name = "Say hello",
+        Callback = function()
+            Library:Notify({ Title = "Hello", Content = "From the Misc tab", Duration = 1.5 })
+        end,
+    })
+
+    -- Sub-buttons: a second button on the same row. Double click: the first click only arms it.
+    -- A right-click menu opens on the line below.
+    local buttons = Lab:AddLeftGroupbox({ Name = "Sub-buttons and menus", Icon = "mouse-pointer-click" })
+    local apply = buttons:CreateButton({
+        Name = "Apply",
+        Callback = function()
+            Library:Notify({ Title = "Apply", Content = "Applied", Duration = 1.5 })
+        end,
+    })
+    apply:AddButton({
+        Name = "Reset",
+        Width = 90,
+        Callback = function()
+            Library:Notify({ Title = "Reset", Content = "Reset to defaults", Duration = 1.5 })
+        end,
+    })
+    buttons:CreateButton({
+        Name = "Double click to confirm",
+        DoubleClick = true,
+        Callback = function()
+            Library:Notify({ Title = "Confirmed", Content = "Double click ran it", Duration = 1.5 })
+        end,
+    })
+    local note = buttons:CreateLabel({ Name = "Right-click this line for a menu" })
+    Window:AddContextMenu(note._frame, {
+        { Name = "Copy", Callback = function() Library:Notify({ Title = "Menu", Content = "Copy chosen", Duration = 1.5 }) end },
+        { Name = "Rename", Callback = function() Library:Notify({ Title = "Menu", Content = "Rename chosen", Duration = 1.5 }) end },
+    })
+
+    -- Dropdown values: replace the list, add to it, or read it back. Images put a picture beside an option.
+    local weapons = Lab:AddRightGroupbox({ Name = "Dropdown values", Icon = "list-ordered" })
+    local weapon = weapons:CreateDropdown({
+        Name = "Weapon",
+        Options = { "Sword", "Shield" },
+        CurrentOption = "Sword",
+        Images = { Sword = "rbxassetid://0" }, -- replace 0 with an image id
+        Flag = "LabWeapon",
+        Callback = function(Value)
+            Library:Notify({ Title = "Weapon", Content = tostring(Value), Duration = 1.5 })
+        end,
+    })
+    weapons:CreateButton({
+        Name = "Add Bow and Axe",
+        Callback = function()
+            weapon:AddValues({ "Bow", "Axe" })
+            Library:Notify({ Title = "Weapon", Content = table.concat(weapon:GetValues(), ", "), Duration = 2 })
+        end,
+    })
+    weapons:CreateButton({
+        Name = "Replace with three",
+        Callback = function()
+            weapon:SetValues({ "Dagger", "Bow", "Staff" })
+        end,
+    })
+
+    -- Video: a placeholder asset. Put a video asset id in place of 0.
+    local media = Lab:AddLeftGroupbox({ Name = "Video", Icon = "monitor" })
+    local clip = media:Video({ Name = "Clip", Video = "rbxassetid://0", Height = 140, Looped = true, Playing = false })
+    media:CreateButton({ Name = "Play", Callback = function() clip:SetPlaying(true) end })
+    media:CreateButton({ Name = "Pause", Callback = function() clip:SetPlaying(false) end })
+    media:CreateButton({ Name = "Quieter", Callback = function() clip:SetVolume(0.2) end })
+
+    -- Loading screen and floating widgets. The loading screen covers this window until it is finished.
+    local floating = Lab:AddRightGroupbox({ Name = "Loading and floating widgets", Icon = "timer" })
+    floating:CreateButton({
+        Name = "Show loading screen",
+        Callback = function()
+            local loader = Window:CreateLoading({ Title = "Loading assets", Text = "Step 1 of 3", Progress = 0 })
+            task.delay(0.8, function()
+                loader:SetText("Step 2 of 3"):SetProgress(0.5)
+            end)
+            task.delay(1.6, function()
+                loader:SetText("Step 3 of 3"):SetProgress(1)
+            end)
+            task.delay(2.4, function()
+                loader:Finish()
+            end)
+        end,
+    })
+    Window:AddDraggableButton({
+        Name = "Open Lab",
+        X = 40,
+        Y = 140,
+        Callback = function()
+            Library:Notify({ Title = "Floating button", Content = "Clicked without moving it", Duration = 1.5 })
+        end,
+    })
+    Window:AddDraggableLabel({ Name = "Drag me", X = 40, Y = 180 })
+    floating:CreateLabel({ Name = "The text contrast warning is in Settings > Themes." })
+
+    -- Custom tab: its Container is a plain frame, so any GUI you make can go in it.
+    local Custom = Window:AddCustomTab({ Name = "Custom", Icon = "layout-grid" })
+    local banner = Instance.new("TextLabel")
+    banner.Size = UDim2.new(1, -20, 0, 60)
+    banner.Position = UDim2.fromOffset(10, 10)
+    banner.BackgroundTransparency = 1
+    banner.TextWrapped = true
+    banner.TextSize = 14
+    banner.Text = "This page is a custom tab. Its Container is a plain frame, so any GUI you make can go here."
+    banner.Parent = Custom.Container
+
+    -- Key tab: every keybind in the window with its key, its mode and whether it is on. Keybinds made later show up too.
+    Window:AddKeyTab({ Name = "Keys", Icon = "zap" })
+
+    -- Footer: a line along the bottom of the window.
+    Window:SetFooter("Lab build: every card on the Lab page is a new feature")
+end
+
 
 --------------------------------------------------------------------------------
 -- Popups
