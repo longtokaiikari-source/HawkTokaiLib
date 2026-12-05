@@ -152,6 +152,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Floating buttons and labels (`Window:AddDraggableButton`, `Window:AddDraggableLabel`) sit in the content area instead of over the sidebar, and stay inside it while they are dragged.
 - Tabbox tabs keep light text in both states. The selected tab gets a lighter tile, an accent border and an accent line, the same mark the main tabs use.
 - The example's Lab tab no longer shows the floating button and label over other controls. `AddDraggableButton` and `AddDraggableLabel` are still in the library.
+- Slider value chip: it is sized from the value it shows, also while a value is typed in. A value that Roblox has not measured yet no longer leaves the chip too narrow, which cut the number down to its middle.
 
 ### Removed
 

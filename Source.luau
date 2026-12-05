@@ -2691,13 +2691,24 @@ function Tab:Slider(opts)
         Parent = valueChip,
     })
     local editing = false
+    -- Width of a text in pixels. Roblox measures a text a frame after it changes, so until then the length of the text
+    -- is used, which is always wide enough for the digits and the suffix.
+    local function textWidth(text, bounds)
+        local measured = bounds and bounds.X or 0
+        if measured > 0 then
+            return measured
+        end
+        return #(text or "") * 7
+    end
+
     local function fitChip(instant)
         local width
         if editing then
-            width = 9 + valueBox.AbsoluteSize.X / (self.Window.Scale.Scale) + suffixLabel.TextBounds.X + 9
-            suffixLabel.Position = UDim2.fromOffset(9 + valueBox.AbsoluteSize.X / (self.Window.Scale.Scale), 0)
+            local typed = math.max(valueBox.AbsoluteSize.X / (self.Window.Scale.Scale), textWidth(valueBox.Text, valueBox.TextBounds), 14)
+            width = 9 + typed + textWidth(suffix, suffixLabel.TextBounds) + 9
+            suffixLabel.Position = UDim2.fromOffset(9 + typed, 0)
         else
-            width = valueLabel.TextBounds.X + 18
+            width = textWidth(valueLabel.Text, valueLabel.TextBounds) + 18
         end
         width = math.max(width, 36)
         if instant then
@@ -2847,6 +2858,8 @@ function Tab:Slider(opts)
     local function render(duration, style)
         moveTo(fraction(), duration, style)
         valueLabel.Text = numbers.format(self_.Value) .. suffix
+        fitChip(false)
+        task.defer(fitChip, false)
     end
 
     local function settleTo(previousFrac)
@@ -2860,6 +2873,8 @@ function Tab:Slider(opts)
             end
         end)
         valueLabel.Text = numbers.format(self_.Value) .. suffix
+        fitChip(false)
+        task.defer(fitChip, false)
     end
 
     local function bounceKnob()
