@@ -427,7 +427,7 @@ do
         CurrentValue = false,
         Flag = "LabAutoFire",
         Callback = function(Value)
-            Library:Notify({ Title = "Auto fire", Content = Value and "On" or "Off", Duration = 1.5 })
+            print("[Lab] auto fire", Value)
         end,
     })
     autoFire:AddKeyPicker({ Default = "F", Mode = "Toggle" }) -- press F to switch it; right-click the key to change its mode
@@ -506,7 +506,7 @@ do
         Images = { Sword = "rbxassetid://0" }, -- replace 0 with an image id
         Flag = "LabWeapon",
         Callback = function(Value)
-            Library:Notify({ Title = "Weapon", Content = tostring(Value), Duration = 1.5 })
+            print("[Lab] weapon", tostring(Value))
         end,
     })
     weapons:CreateButton({

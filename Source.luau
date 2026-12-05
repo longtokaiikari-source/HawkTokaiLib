@@ -1496,6 +1496,8 @@ function Tab:AddTabbox(opts)
         _body = body,
         _tabs = {},
         _buttons = {},
+        _strokes = {},
+        _indicators = {},
         _selected = 0,
         _order = 0,
     }, Tabbox)
@@ -1511,20 +1513,36 @@ function Tabbox:AddTab(opts)
     local name = opts.Name or ("Tab " .. index)
     -- The button is a card in the bar, so it has the same look as the rest of the interface.
     local bar = setmetatable({ List = self._bar, _order = 0, _nextOrder = tabboxOrder }, { __index = self._parent })
-    local button = card(bar, "TextButton", 26, { Name = name })
+    local button, buttonStroke = card(bar, "TextButton", 28, { Name = name })
     button.Text = name
-    button.TextSize = 12
-    button.Size = UDim2.new(0, 0, 0, 26)
+    button.FontFace = Fonts.Regular
+    button.TextSize = 13
+    button.Size = UDim2.new(0, 0, 0, 28)
     button.AutomaticSize = Enum.AutomaticSize.X
     create("UIPadding", {
-        PaddingLeft = UDim.new(0, 10),
-        PaddingRight = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 12),
+        PaddingRight = UDim.new(0, 12),
         Parent = button,
     })
+    -- The line under the selected tab, the same mark the main tabs use.
+    local indicator = create("Frame", {
+        Name = "TabIndicator",
+        AnchorPoint = Vector2.new(0.5, 1),
+        Position = UDim2.new(0.5, 0, 1, -1),
+        Size = UDim2.new(1, -20, 0, 2),
+        BackgroundColor3 = Theme.Accent,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = button.ZIndex + 1,
+        Parent = button,
+    })
+    corner(indicator, UDim.new(1, 0))
     button.MouseButton1Click:Connect(function()
         self:SetSelected(index)
     end)
     self._buttons[index] = button
+    self._strokes[index] = buttonStroke
+    self._indicators[index] = indicator
     -- The tab's controls are a dependency box that shows while this tab is the selected one.
     local selector = {
         Get = function()
@@ -1545,8 +1563,20 @@ end
 function Tabbox:_paint()
     for index, button in ipairs(self._buttons) do
         local on = index == self._selected
-        button.BackgroundColor3 = on and Theme.Accent or Theme.Surface2
-        button.TextColor3 = on and Theme.Background or Theme.Muted
+        -- Text stays light on both states; the selected tab gets a lighter tile, an accent border and the line.
+        button.BackgroundColor3 = on and Theme.Surface3 or Theme.Surface2
+        button.BackgroundTransparency = on and 0 or 0.25
+        button.TextColor3 = Theme.Text
+        button.TextTransparency = on and 0 or 0.35
+        local border = self._strokes[index]
+        if border then
+            border.Color = on and Theme.Accent or Theme.Stroke
+            border.Transparency = on and 0.25 or 0
+        end
+        local indicator = self._indicators[index]
+        if indicator then
+            indicator.BackgroundTransparency = on and 0 or 1
+        end
     end
 end
 
@@ -2531,7 +2561,7 @@ function Tab:Toggle(opts)
             toggleTitle.Size = UDim2.new(toggleTitle.Size.X.Scale, toggleTitle.Size.X.Offset - (right + 52), toggleTitle.Size.Y.Scale, toggleTitle.Size.Y.Offset)
         end
         return self:Keybind({
-            Name = keyOpts.Name or "Key",
+            Name = keyOpts.Name or ((toggleTitle and toggleTitle.Text ~= "" and toggleTitle.Text or "Toggle") .. " key"),
             Default = keyOpts.Default,
             Mode = keyOpts.Mode or "Toggle",
             Flag = keyOpts.Flag,
@@ -23824,9 +23854,14 @@ function Window:CreateLoading(opts)
     return loader
 end
 
+-- The window's UIScale: offsets are unscaled, so bounds measured in pixels are divided by it.
+local function windowScale(window)
+    return (window.Scale and window.Scale.Scale) or 1
+end
+
 -- Makes a GuiObject draggable with the mouse or a finger. A press that moves only a few pixels is a click, so
 -- onClick runs only for a press that did not move.
-local function makeDraggable(gui, onClick)
+local function makeDraggable(gui, onClick, scaleOf)
     local dragging, moved = false, false
     local origin, startPos = nil, nil
     local function at(input)
@@ -23853,7 +23888,15 @@ local function makeDraggable(gui, onClick)
             moved = true
         end
         if moved then
-            gui.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + dx, startPos.Y.Scale, startPos.Y.Offset + dy)
+            local nx, ny = startPos.X.Offset + dx, startPos.Y.Offset + dy
+            local area = gui.Parent and gui.Parent.AbsoluteSize
+            local size = gui.AbsoluteSize
+            if scaleOf and area and size and area.X > 0 and size.X > 0 then
+                local s = scaleOf()
+                nx = math.clamp(nx, 0, math.max(0, area.X / s - size.X / s))
+                ny = math.clamp(ny, 0, math.max(0, area.Y / s - size.Y / s))
+            end
+            gui.Position = UDim2.new(startPos.X.Scale, nx, startPos.Y.Scale, ny)
         end
     end)
     UserInputService.InputEnded:Connect(function(input)
@@ -23886,12 +23929,14 @@ function Window:AddDraggableButton(opts)
         BackgroundColor3 = Theme.Surface2,
         BorderSizePixel = 0,
         ZIndex = 40,
-        Parent = self.Body,
+        Parent = self.Content or self.Body,
     })
     corner(button, UDim.new(0, 8))
     stroke(button, Theme.Stroke, 0)
     makeDraggable(button, function()
         safeCall(opts.Callback)
+    end, function()
+        return windowScale(self)
     end)
     return {
         _frame = button,
@@ -23918,10 +23963,12 @@ function Window:AddDraggableLabel(opts)
         TextColor3 = Theme.Text,
         TextSize = 12,
         ZIndex = 40,
-        Parent = self.Body,
+        Parent = self.Content or self.Body,
     })
     corner(tag, UDim.new(0, 6))
-    makeDraggable(tag, nil)
+    makeDraggable(tag, nil, function()
+        return windowScale(self)
+    end)
     return {
         _frame = tag,
         SetText = function(_, value)

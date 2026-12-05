@@ -146,6 +146,8 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Dragging with a finger on a touch screen follows the finger. Sliders, colour pickers, the open and toggle buttons, the window's drag and resize, and the list drag grip read the touch's own position instead of the mouse cursor.
 - Drag and hit-test positions for the main window are no longer about 36 px higher than the mouse. The window keeps its size and place.
 - A second finger on the 3D preview no longer counts as a double tap, so it no longer resets the view.
+- Floating buttons and labels (`Window:AddDraggableButton`, `Window:AddDraggableLabel`) sit in the content area instead of over the sidebar, and stay inside it while they are dragged.
+- Tabbox tabs keep light text in both states. The selected tab gets a lighter tile, an accent border and an accent line, the same mark the main tabs use.
 
 ### Removed
 
