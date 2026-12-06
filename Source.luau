@@ -1182,15 +1182,53 @@ local function hoverStroke(target, strokeObject)
 end
 
 local KEY_NAMES = {
-    [Enum.KeyCode.LeftControl] = "LCtrl",
-    [Enum.KeyCode.RightControl] = "RCtrl",
-    [Enum.KeyCode.LeftShift] = "LShift",
-    [Enum.KeyCode.RightShift] = "RShift",
-    [Enum.KeyCode.LeftAlt] = "LAlt",
-    [Enum.KeyCode.RightAlt] = "RAlt",
-    [Enum.KeyCode.Return] = "Enter",
-    [Enum.KeyCode.Escape] = "Esc",
-    [Enum.KeyCode.Backspace] = "Backspace",
+    [Enum.KeyCode.LeftControl] = "LC",
+    [Enum.KeyCode.RightControl] = "RC",
+    [Enum.KeyCode.LeftShift] = "LS",
+    [Enum.KeyCode.RightShift] = "RS",
+    [Enum.KeyCode.LeftAlt] = "LA",
+    [Enum.KeyCode.RightAlt] = "RA",
+    [Enum.KeyCode.Insert] = "INS",
+    [Enum.KeyCode.Backspace] = "BS",
+    [Enum.KeyCode.Return] = "Ent",
+    [Enum.KeyCode.CapsLock] = "CAPS",
+    [Enum.KeyCode.One] = "1",
+    [Enum.KeyCode.Two] = "2",
+    [Enum.KeyCode.Three] = "3",
+    [Enum.KeyCode.Four] = "4",
+    [Enum.KeyCode.Five] = "5",
+    [Enum.KeyCode.Six] = "6",
+    [Enum.KeyCode.Seven] = "7",
+    [Enum.KeyCode.Eight] = "8",
+    [Enum.KeyCode.Nine] = "9",
+    [Enum.KeyCode.Zero] = "0",
+    [Enum.KeyCode.KeypadZero] = "Num0",
+    [Enum.KeyCode.KeypadOne] = "Num1",
+    [Enum.KeyCode.KeypadTwo] = "Num2",
+    [Enum.KeyCode.KeypadThree] = "Num3",
+    [Enum.KeyCode.KeypadFour] = "Num4",
+    [Enum.KeyCode.KeypadFive] = "Num5",
+    [Enum.KeyCode.KeypadSix] = "Num6",
+    [Enum.KeyCode.KeypadSeven] = "Num7",
+    [Enum.KeyCode.KeypadEight] = "Num8",
+    [Enum.KeyCode.KeypadNine] = "Num9",
+    [Enum.KeyCode.Minus] = "-",
+    [Enum.KeyCode.Equals] = "=",
+    [Enum.KeyCode.Tilde] = "~",
+    [Enum.KeyCode.LeftBracket] = "[",
+    [Enum.KeyCode.RightBracket] = "]",
+    [Enum.KeyCode.Semicolon] = ";",
+    [Enum.KeyCode.Quote] = "'",
+    [Enum.KeyCode.BackSlash] = "\\",
+    [Enum.KeyCode.Comma] = ",",
+    [Enum.KeyCode.Period] = ".",
+    [Enum.KeyCode.Slash] = "/",
+    [Enum.KeyCode.Backquote] = "`",
+    [Enum.KeyCode.Escape] = "ESC",
+    [Enum.KeyCode.Space] = "SPC",
+    [Enum.UserInputType.MouseButton1] = "MB1",
+    [Enum.UserInputType.MouseButton2] = "MB2",
+    [Enum.UserInputType.MouseButton3] = "MB3",
 }
 
 local function keyName(keyCode)
@@ -4095,6 +4133,84 @@ function Library._sameMods(a, b)
     end
     return true
 end
+-- Numpad keys send their navigation key when NumLock is off, so a numpad bind also answers to that key.
+Library._keypadTwins = {
+    [Enum.KeyCode.KeypadZero] = Enum.KeyCode.Insert,
+    [Enum.KeyCode.KeypadOne] = Enum.KeyCode.End,
+    [Enum.KeyCode.KeypadTwo] = Enum.KeyCode.Down,
+    [Enum.KeyCode.KeypadThree] = Enum.KeyCode.PageDown,
+    [Enum.KeyCode.KeypadFour] = Enum.KeyCode.Left,
+    [Enum.KeyCode.KeypadSix] = Enum.KeyCode.Right,
+    [Enum.KeyCode.KeypadSeven] = Enum.KeyCode.Home,
+    [Enum.KeyCode.KeypadEight] = Enum.KeyCode.Up,
+    [Enum.KeyCode.KeypadNine] = Enum.KeyCode.PageUp,
+    [Enum.KeyCode.KeypadPeriod] = Enum.KeyCode.Delete,
+}
+
+-- True when a pressed key is the bound key, or the navigation key of a bound numpad key.
+function Library._keyMatches(bound, pressed)
+    if bound == nil or pressed == nil then
+        return false
+    end
+    return bound == pressed or Library._keypadTwins[bound] == pressed
+end
+
+-- True while the bound key is physically down, the way Obsidian reads held keys: it asks the input service, so a
+-- release that no event reported is still seen.
+-- Mouse buttons a bind can use, by the names the old library uses (MB1, MB2) and by Roblox's names.
+Library._mouseByName = {
+    MB1 = Enum.UserInputType.MouseButton1,
+    MouseButton1 = Enum.UserInputType.MouseButton1,
+    MB2 = Enum.UserInputType.MouseButton2,
+    MouseButton2 = Enum.UserInputType.MouseButton2,
+    MB3 = Enum.UserInputType.MouseButton3,
+    MouseButton3 = Enum.UserInputType.MouseButton3,
+}
+function Library._isBindableMouse(kind)
+    return kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.MouseButton2 or kind == Enum.UserInputType.MouseButton3
+end
+
+-- Autosave, as the old library's AttemptSave: a bind that changes calls it, and the script decides what saving means.
+Library._autoSave = nil
+function Library:SetAutoSave(callback)
+    Library._autoSave = callback
+end
+function Library:AttemptSave()
+    if Library._autoSave ~= nil then
+        safeCall(Library._autoSave)
+    end
+end
+
+function Library._keyDown(bound)
+    if bound == nil then
+        return false
+    end
+    if Library._isBindableMouse(bound) then
+        return UserInputService:IsMouseButtonPressed(bound)
+    end
+    if UserInputService:IsKeyDown(bound) then
+        return true
+    end
+    local twin = Library._keypadTwins[bound]
+    return twin ~= nil and UserInputService:IsKeyDown(twin)
+end
+
+-- A focused text box takes the keys, but only while it is on screen. A hidden box that kept the focus is let go, so
+-- the hotkeys work again.
+function Library._typing()
+    local box = UserInputService:GetFocusedTextBox()
+    if box == nil then
+        return false
+    end
+    if box.Visible == false then
+        pcall(function()
+            box:ReleaseFocus()
+        end)
+        return false
+    end
+    return true
+end
+
 function Library._modsMatch(required)
     if Library._noMods(required) then
         return true
@@ -4157,11 +4273,16 @@ function Library._parseCombo(value)
             end
         end
         if not isModifier then
-            local ok, code = pcall(function()
-                return Enum.KeyCode[part]
-            end)
-            if ok then
-                key = code
+            local mouseKey = Library._mouseByName[part]
+            if mouseKey ~= nil then
+                key = mouseKey
+            else
+                local ok, code = pcall(function()
+                    return Enum.KeyCode[part]
+                end)
+                if ok and code ~= nil then
+                    key = code
+                end
             end
         end
     end
@@ -4171,6 +4292,9 @@ end
 
 function Tab:Keybind(opts)
     local frame, frameStroke, _, titleLabel, descLabel
+    -- A bind made by a button 1 press on the chip: the click that follows it must not start the wait again.
+    local justBoundAt = nil
+    local clickHandlers, changeHandlers = {}, {}
     local inlineHost = opts.Host
     if inlineHost then
         -- Inline: this chip sits inside another row, such as a toggle's, so it makes no row of its own.
@@ -4350,6 +4474,12 @@ function Tab:Keybind(opts)
         if not silent then
             safeCall(opts.OnChanged, Library._comboSave(key, self_.Mods))
         end
+        if not silent then
+            for _, handler in ipairs(changeHandlers) do
+                safeCall(handler, key)
+            end
+            Library:AttemptSave()
+        end
     end
     function self_:Set(value, silent)
         local key, mods = Library._parseCombo(value)
@@ -4357,6 +4487,10 @@ function Tab:Keybind(opts)
     end
 
     chip.MouseButton1Click:Connect(function()
+        if justBoundAt ~= nil and os.clock() - justBoundAt < 0.35 then
+            justBoundAt = nil
+            return
+        end
         local starting = not self_.Listening
         if starting then
             -- one chip waits for a key at a time: starting here ends any other chip that is still waiting
@@ -4401,23 +4535,48 @@ function Tab:Keybind(opts)
         end
     end
     self.Window:_listen("Ended", function(input)
-        if self_.Mode == "Hold" and self_.Held and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self_.Value then
+        if self_.Mode == "Hold" and self_.Held and input.UserInputType == Enum.UserInputType.Keyboard and Library._keyMatches(self_.Value, input.KeyCode) then
             setState(false)
         end
     end, self_)
 
+    -- What a press does once the bind matches: Toggle flips the state, Hold turns it on until the key is up (see the poll
+    -- below), and the callback runs with the key or button that fired it.
+    local function triggerFor(pressed)
+        if self_.Mode == "Toggle" then
+            setState(not self_.Toggled)
+        elseif self_.Mode == "Hold" then
+            setState(true)
+        end
+        safeCall(opts.Callback, pressed, self_.Mods)
+        for _, handler in ipairs(clickHandlers) do
+            safeCall(handler, self_:GetState())
+        end
+    end
+
     self.Window:_listen("Began", function(input, gameProcessed)
-        if self_.Listening and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch) then
+        local kind = input.UserInputType
+        if self_.Listening and (kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch) then
             -- a press outside the chip ends the wait, so the next key pressed is an ordinary press
             if not pointInside(Vector2.new(input.Position.X, input.Position.Y), chip) then
                 self_._cancelListening()
+                return
+            end
+            -- a press on the chip binds button 1, as in the old library; the click that follows is then ignored
+            if kind == Enum.UserInputType.MouseButton1 then
+                justBoundAt = os.clock()
+                self.Window._consumedInput = input
+                apply(kind, Library._heldModifiers(), false)
             end
             return
         end
-        if input.UserInputType ~= Enum.UserInputType.Keyboard then
+        if self_.Listening and Library._isBindableMouse(kind) then
+            -- button 2 or 3 becomes the bind
+            self.Window._consumedInput = input
+            apply(kind, Library._heldModifiers(), false)
             return
         end
-        if self_.Listening then
+        if kind == Enum.UserInputType.Keyboard and self_.Listening then
             if Library._isModifierKey(input.KeyCode) then
                 return
             end
@@ -4436,16 +4595,28 @@ function Tab:Keybind(opts)
         end
         -- gameProcessed is not checked: a game that sinks a key would otherwise stop every keybind; a focused text box
         -- still blocks it, so typing never fires one
-        if UserInputService:GetFocusedTextBox() then
+        if Library._typing() then
             return
         end
-        if self_.Value ~= nil and input.KeyCode == self_.Value and Library._modsMatch(self_.Mods) then
-            if self_.Mode == "Toggle" then
-                setState(not self_.Toggled)
-            elseif self_.Mode == "Hold" then
-                setState(true)
+        if Library._isBindableMouse(kind) then
+            -- a press on the bind's own chip is an edit of the bind, not a press of it
+            local onChip = pointInside(Vector2.new(input.Position.X, input.Position.Y), chip)
+            if self_.Value == kind and Library._modsMatch(self_.Mods) and not onChip then
+                triggerFor(kind)
             end
-            safeCall(opts.Callback, input.KeyCode, self_.Mods)
+            return
+        end
+        if kind == Enum.UserInputType.Keyboard and self_.Value ~= nil and Library._keyMatches(self_.Value, input.KeyCode)
+            and Library._modsMatch(self_.Mods) then
+            triggerFor(input.KeyCode)
+        end
+    end, self_)
+
+    -- Hold ends when the key is really up. A release that no event reported (a focus change, a window switch) is caught
+    -- here by polling the key, the way Obsidian reads held keys.
+    self.Window:_listen("Render", function()
+        if self_.Mode == "Hold" and self_.Held and self_.Value ~= nil and not Library._keyDown(self_.Value) then
+            setState(false)
         end
     end, self_)
 
@@ -4485,6 +4656,41 @@ function Tab:Keybind(opts)
         end
         return true
     end
+    -- The old library's KeyPicker methods: SetValue takes a key name or {Key, Mode}, GetValue gives the name back.
+    function self_:SetValue(data)
+        local key, mode = data, nil
+        if type(data) == "table" then
+            key, mode = data.Key or data[1], data.Mode or data[2]
+        end
+        self_:Set(key, true)
+        if mode ~= nil then
+            self_:SetMode(mode)
+        end
+        return self_
+    end
+
+    function self_:GetValue()
+        if self_.Value == nil then
+            return "None"
+        end
+        if Library._isBindableMouse(self_.Value) then
+            return keyName(self_.Value)
+        end
+        local saved = Library._comboSave(self_.Value, self_.Mods)
+        if typeof(saved) == "EnumItem" then
+            return saved.Name
+        end
+        return tostring(saved)
+    end
+
+    function self_:OnClick(callback)
+        table.insert(clickHandlers, callback)
+    end
+
+    function self_:OnChanged(callback)
+        table.insert(changeHandlers, callback)
+    end
+
     function self_:GetMode()
         return self_.Mode
     end
@@ -4530,7 +4736,13 @@ function Tab:Keybind(opts)
     function self_:SetMenuVisibility(on)
         self_._modeOptions = on and MODES or nil
     end
-    return finishElement(self, opts, self_, frame, "Keybind")
+    local element = finishElement(self, opts, self_, frame, "Keybind")
+    -- finishElement gives every value control a generic OnChanged; a bind's OnChanged runs when the bind changes.
+    element.OnChanged = function(_, callback)
+        table.insert(changeHandlers, callback)
+        return element
+    end
+    return element
 end
 
 function Tab:ColorPicker(opts)
@@ -8683,10 +8895,10 @@ function Library.Window(_, opts)
     end
 
     table.insert(self._connections, UserInputService.InputBegan:Connect(function(input)
-        if UserInputService:GetFocusedTextBox() then
+        if Library._typing() then
             return
         end
-        if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self.Keybind and Library._modsMatch(self.KeybindMods) then
+        if input.UserInputType == Enum.UserInputType.Keyboard and Library._keyMatches(self.Keybind, input.KeyCode) and Library._modsMatch(self.KeybindMods) then
             task.defer(function()
                 local consumed = self._consumedInput == input
                 self._consumedInput = nil

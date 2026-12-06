@@ -2120,3 +2120,18 @@ dep:CreateToggle({ Name = "Shown when A and B are on" })
 ## Toggle with an inline key
 
 `toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key on the toggle's own row, at its right edge. The switch moves to the left, next to the name. Pressing the key turns the toggle on and off, and changing the toggle changes the key's state to match. Modes work as they do for a keybind: `Toggle` (the default here), `Press`, `Hold` and `Always`. Right-click the key chip to change its mode. The settings-panel form is still available as `toggle:AddSettings():AddKeyPicker(...)`.
+
+## Mouse binds
+
+A keybind can use mouse button 2 or 3. Click the bind's chip, then press the button. A hold on a button works like a hold on a key, and the bind is saved as `MouseButton2` or `MouseButton3`. Button 1 is not bindable, because it is the click that opens the chip. A mouse bind also fires when its button is pressed over the menu, the same as a key bind fires over the menu.
+
+## Keybinds, with the old library's API
+
+```lua
+local bind = box:CreateKeybind({ Name = "Fly", CurrentKeybind = "None", Mode = "Toggle" })
+bind:SetValue({ Key = "F", Mode = "Toggle" })   -- silent, like the old KeyPicker
+print(bind:GetValue())                           -- "F"; a mouse button gives "MB1", "MB2" or "MB3"
+bind:OnClick(function(state) print("fly", state) end)
+bind:OnChanged(function(key) print("bound", key) end)  -- runs when a key is bound on the chip
+Library:SetAutoSave(function() saveConfig() end)   -- Library:AttemptSave() runs it when a bind changes
+```

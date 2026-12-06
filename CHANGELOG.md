@@ -79,6 +79,8 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Video: `box:Video(opts)` with `SetVideo`, `SetPlaying`, `GetPlaying`, `SetLooped` and `SetVolume`. It shows a line of text where the client cannot make a VideoFrame.
 - Dropdown: `SetValues(list)` replaces the options, `AddValues(list or value)` appends to them, and `GetValues()` returns them. `Images = {[option] = assetId}` puts a picture beside an option.
 - Toggle with an inline key: `toggle:AddKeyPicker({Default = "G", Mode = "Toggle"})` puts the key chip on the toggle's own row, at its right edge, and the switch moves to the left next to the name. The key turns the toggle on and off, and the toggle keeps the key in step. The key's mode can be changed like any keybind's.
+- Mouse keybinds: a bind can be mouse button 2 or 3. Click its chip, then press the button. A hold on a button is read by polling, and the bind is saved and loaded by name (MouseButton2). Button 1 is not bindable: it is the click that opens the chip. Borrowed from the old ERISKOI_TK library, which binds MB1 and MB2 the same way.
+- Keybinds borrowed from the old ERISKOI_TK library (its KeyPicker): a bind can be MB1, MB2 or MB3, and button 1 binds from its chip. `SetValue("G")` or `SetValue({Key, Mode})` is silent, as in the old library; `GetValue()` gives the name back ("G", "MB1", "None"); `OnClick(fn)` runs with the state after a press; `OnChanged(fn)` runs when a key is bound on the chip. `Library:SetAutoSave(fn)` sets what `Library:AttemptSave()` does when a bind changes.
 
 ### Changed
 
@@ -113,6 +115,9 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Sub-buttons are tiles of their own at the right of the button: the same height, a gap between them, neutral unless `Style = "Primary"`. The main button keeps its own tile.
 - Tabbox tabs use the sub tab look: text on no box, with a rounded highlight behind the selected tab.
 - Example.luau: the Custom page shows no banner line, and the footer line is no longer set in the example.
+- Numpad keys show short names (Num1 ... Num0), taken from the old library's key table.
+- Key names on the chips come from the old library's key table (LS, RC, Num1, MB2 and so on).
+- A press on a bind's own chip edits the bind; it does not fire it.
 
 ### Fixed
 
@@ -153,6 +158,9 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - Tabbox tabs keep light text in both states. The selected tab gets a lighter tile, an accent border and an accent line, the same mark the main tabs use.
 - The example's Lab tab no longer shows the floating button and label over other controls. `AddDraggableButton` and `AddDraggableLabel` are still in the library.
 - Slider value chip: it is sized from the value it shows, also while a value is typed in. A value that Roblox has not measured yet no longer leaves the chip too narrow, which cut the number down to its middle.
+- Numpad binds answer to the navigation key the numpad sends with NumLock off (End, Home, Down and so on), so a numpad key works either way.
+- Hold binds end when the key is really up. The key is polled each frame, as Obsidian reads held keys, so a release that no event reported no longer leaves a hold bind on.
+- A hidden text box that kept the focus no longer blocks the hotkeys. A visible one still does, so typing never fires a bind.
 
 ### Removed
 

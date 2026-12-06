@@ -444,6 +444,16 @@ do
         end,
     })
 
+    -- A mouse bind: hold button 2 to run it, the way a hold key works.
+    keys:CreateKeybind({
+        Name = "Mouse hold",
+        CurrentKeybind = "MouseButton2",
+        Mode = "Hold",
+        Callback = function(Value)
+            print("[Lab] mouse hold", Value)
+        end,
+    })
+
     -- Tabbox: a row of tabs in one groupbox. Each tab takes the same controls as a groupbox.
     local layout = Lab:AddRightGroupbox({ Name = "Tabbox", Icon = "sliders-horizontal" })
     local tabbox = layout:AddTabbox()
