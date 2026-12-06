@@ -4501,8 +4501,24 @@ function Tab:Keybind(opts)
         apply(key, mods, silent)
     end
 
-    -- Picking, as the old library does it: it starts with the click on the chip and ends with the first key or button
-    -- that counts, with Escape, or when the chip is hidden. Its own connection listens, so nothing else can end it.
+    -- Picking, as the old library does it: a click on the chip starts it, and the next key, or mouse button 2 or 3,
+    -- is the bind. Button 1 binds when its press is on the chip. Escape cancels, and so does a chip that is really hidden.
+    -- A press elsewhere does not end the wait, and nothing else can end it by accident: it has its own connection.
+    local hovering = false
+    chip.MouseEnter:Connect(function()
+        hovering = true
+    end)
+    chip.MouseLeave:Connect(function()
+        hovering = false
+    end)
+    local function releaseFocus()
+        local box = UserInputService:GetFocusedTextBox()
+        if box ~= nil then
+            pcall(function()
+                box:ReleaseFocus()
+            end)
+        end
+    end
     local function startPicking()
         if self_.Listening then
             return
@@ -4513,14 +4529,12 @@ function Tab:Keybind(opts)
                 element._cancelListening()
             end
         end
+        -- a text box that kept the focus would take the keys, so the focus goes first
+        releaseFocus()
         self_.Listening = true
         render()
         pickConn = UserInputService.InputBegan:Connect(function(input)
             local kind = input.UserInputType
-            if UserInputService:GetFocusedTextBox() ~= nil then
-                self_._cancelListening()
-                return
-            end
             if kind == Enum.UserInputType.Keyboard then
                 if input.KeyCode == Enum.KeyCode.Escape then
                     self_._cancelListening()
@@ -4544,18 +4558,12 @@ function Tab:Keybind(opts)
                 apply(kind, Library._heldModifiers(), false)
                 return
             end
-            if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
-                -- a press off the chip ends the wait; a press on it binds button 1 (a touch on the chip does nothing)
-                if not pointInside(Vector2.new(input.Position.X, input.Position.Y), chip) then
-                    self_._cancelListening()
-                    return
-                end
-                if kind == Enum.UserInputType.MouseButton1 then
-                    justBoundAt = os.clock()
-                    self.Window._consumedInput = input
-                    apply(kind, Library._heldModifiers(), false)
-                end
+            if kind == Enum.UserInputType.MouseButton1 and hovering then
+                justBoundAt = os.clock()
+                self.Window._consumedInput = input
+                apply(kind, Library._heldModifiers(), false)
             end
+            -- any other press (elsewhere on the screen, a touch) is ignored: the chip keeps waiting
         end)
         endConn = UserInputService.InputEnded:Connect(function(input)
             if pendingModifier ~= nil and input.KeyCode == pendingModifier then

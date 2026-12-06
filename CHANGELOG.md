@@ -163,6 +163,7 @@ Every notable change to HawkTokaiLib is listed here, newest first. The format fo
 - A hidden text box that kept the focus no longer blocks the hotkeys. A visible one still does, so typing never fires a bind.
 - A modifier key can be bound on its own, such as Right Shift for the UI key: press it while the bind waits and release it with no other key. Pressed with another key, it is still a combo (Ctrl+K). Before this, the chip ignored every modifier key, so Right Shift could not be picked.
 - A keybind waiting for a key no longer stops by itself. Picking runs on its own connection, as in the old library, and ends only with the first key or button, Escape, Backspace (clears the bind), or a chip that is really hidden. Before, a popup or a folded group closing beside the chip could end the wait at once, so no key was taken.
+- A chip that is waiting for a key is no longer cancelled by a press elsewhere; only Escape, a hidden chip, or a bind ends the wait. Clicking the chip releases any text box that kept the focus, so that box no longer takes the key or blocks the bind. Before, a focused text box stopped every wait at once.
 
 ### Removed
 
