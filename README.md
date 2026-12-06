@@ -2135,3 +2135,5 @@ bind:OnClick(function(state) print("fly", state) end)
 bind:OnChanged(function(key) print("bound", key) end)  -- runs when a key is bound on the chip
 Library:SetAutoSave(function() saveConfig() end)   -- Library:AttemptSave() runs it when a bind changes
 ```
+
+A bind can be a modifier key on its own, such as Right Shift: click the chip, press the key and release it. Pressed together with another key, a modifier makes a combo (Ctrl+K), as before. The window's UI key is set the same way.

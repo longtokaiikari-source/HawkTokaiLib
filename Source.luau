@@ -4295,6 +4295,8 @@ function Tab:Keybind(opts)
     -- A bind made by a button 1 press on the chip: the click that follows it must not start the wait again.
     local justBoundAt = nil
     local clickHandlers, changeHandlers = {}, {}
+    -- A modifier key pressed while waiting: it is the bind when released with no other key, a combo when another key comes.
+    local pendingModifier = nil
     local inlineHost = opts.Host
     if inlineHost then
         -- Inline: this chip sits inside another row, such as a toggle's, so it makes no row of its own.
@@ -4578,8 +4580,10 @@ function Tab:Keybind(opts)
         end
         if kind == Enum.UserInputType.Keyboard and self_.Listening then
             if Library._isModifierKey(input.KeyCode) then
+                pendingModifier = input.KeyCode
                 return
             end
+            pendingModifier = nil
             if input.KeyCode == Enum.KeyCode.Escape then
                 self_.Listening = false
                 render()
@@ -4609,6 +4613,17 @@ function Tab:Keybind(opts)
         if kind == Enum.UserInputType.Keyboard and self_.Value ~= nil and Library._keyMatches(self_.Value, input.KeyCode)
             and Library._modsMatch(self_.Mods) then
             triggerFor(input.KeyCode)
+        end
+    end, self_)
+
+    -- A modifier pressed alone and released with no other key is the bind (Right Shift, say).
+    self.Window:_listen("Ended", function(input)
+        if pendingModifier ~= nil and input.KeyCode == pendingModifier then
+            local key = pendingModifier
+            pendingModifier = nil
+            if self_.Listening then
+                apply(key, {}, false)
+            end
         end
     end, self_)
 
