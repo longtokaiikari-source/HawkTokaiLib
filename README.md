@@ -2137,3 +2137,5 @@ Library:SetAutoSave(function() saveConfig() end)   -- Library:AttemptSave() runs
 ```
 
 A bind can be a modifier key on its own, such as Right Shift: click the chip, press the key and release it. Pressed together with another key, a modifier makes a combo (Ctrl+K), as before. The window's UI key is set the same way.
+
+Click a keybind chip and the next key or mouse button becomes the bind. Escape cancels, and Backspace clears the bind. The chip keeps waiting until one of those happens, or until the chip is hidden.

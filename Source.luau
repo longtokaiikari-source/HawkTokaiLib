@@ -4297,6 +4297,18 @@ function Tab:Keybind(opts)
     local clickHandlers, changeHandlers = {}, {}
     -- A modifier key pressed while waiting: it is the bind when released with no other key, a combo when another key comes.
     local pendingModifier = nil
+    local pickConn, endConn = nil, nil
+    local function disconnectPick()
+        if pickConn ~= nil then
+            pickConn:Disconnect()
+            pickConn = nil
+        end
+        if endConn ~= nil then
+            endConn:Disconnect()
+            endConn = nil
+        end
+        pendingModifier = nil
+    end
     local inlineHost = opts.Host
     if inlineHost then
         -- Inline: this chip sits inside another row, such as a toggle's, so it makes no row of its own.
@@ -4458,6 +4470,7 @@ function Tab:Keybind(opts)
     end
     self_._refreshConflict = refreshConflict
     local function apply(key, mods, silent)
+        disconnectPick()
         local wasListening = self_.Listening
         self_.Value = key
         self_.Mods = mods or {}
@@ -4488,24 +4501,80 @@ function Tab:Keybind(opts)
         apply(key, mods, silent)
     end
 
+    -- Picking, as the old library does it: it starts with the click on the chip and ends with the first key or button
+    -- that counts, with Escape, or when the chip is hidden. Its own connection listens, so nothing else can end it.
+    local function startPicking()
+        if self_.Listening then
+            return
+        end
+        -- one chip waits for a key at a time: starting here ends any other chip that is still waiting
+        for _, element in ipairs(self.Window._keybindElements or {}) do
+            if element ~= self_ and element._cancelListening then
+                element._cancelListening()
+            end
+        end
+        self_.Listening = true
+        render()
+        pickConn = UserInputService.InputBegan:Connect(function(input)
+            local kind = input.UserInputType
+            if UserInputService:GetFocusedTextBox() ~= nil then
+                self_._cancelListening()
+                return
+            end
+            if kind == Enum.UserInputType.Keyboard then
+                if input.KeyCode == Enum.KeyCode.Escape then
+                    self_._cancelListening()
+                    return
+                end
+                if Library._isModifierKey(input.KeyCode) then
+                    -- a modifier alone is the bind when it is released; with another key it is a combo
+                    pendingModifier = input.KeyCode
+                    return
+                end
+                self.Window._consumedInput = input
+                if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
+                    apply(nil, {}, false)
+                else
+                    apply(input.KeyCode, Library._heldModifiers(), false)
+                end
+                return
+            end
+            if kind == Enum.UserInputType.MouseButton2 or kind == Enum.UserInputType.MouseButton3 then
+                self.Window._consumedInput = input
+                apply(kind, Library._heldModifiers(), false)
+                return
+            end
+            if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+                -- a press off the chip ends the wait; a press on it binds button 1 (a touch on the chip does nothing)
+                if not pointInside(Vector2.new(input.Position.X, input.Position.Y), chip) then
+                    self_._cancelListening()
+                    return
+                end
+                if kind == Enum.UserInputType.MouseButton1 then
+                    justBoundAt = os.clock()
+                    self.Window._consumedInput = input
+                    apply(kind, Library._heldModifiers(), false)
+                end
+            end
+        end)
+        endConn = UserInputService.InputEnded:Connect(function(input)
+            if pendingModifier ~= nil and input.KeyCode == pendingModifier then
+                local key = pendingModifier
+                pendingModifier = nil
+                apply(key, {}, false)
+            end
+        end)
+    end
+
     chip.MouseButton1Click:Connect(function()
         if justBoundAt ~= nil and os.clock() - justBoundAt < 0.35 then
             justBoundAt = nil
             return
         end
-        local starting = not self_.Listening
-        if starting then
-            -- one chip waits for a key at a time: starting here ends any other chip that is still waiting
-            for _, element in ipairs(self.Window._keybindElements or {}) do
-                if element ~= self_ and element._cancelListening then
-                    element._cancelListening()
-                end
-            end
-        end
-        self_.Listening = starting
-        render()
+        startPicking()
     end)
     self_._cancelListening = function()
+        disconnectPick()
         if self_.Listening then
             self_.Listening = false
             render()
@@ -4557,44 +4626,8 @@ function Tab:Keybind(opts)
     end
 
     self.Window:_listen("Began", function(input, gameProcessed)
-        local kind = input.UserInputType
-        if self_.Listening and (kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch) then
-            -- a press outside the chip ends the wait, so the next key pressed is an ordinary press
-            if not pointInside(Vector2.new(input.Position.X, input.Position.Y), chip) then
-                self_._cancelListening()
-                return
-            end
-            -- a press on the chip binds button 1, as in the old library; the click that follows is then ignored
-            if kind == Enum.UserInputType.MouseButton1 then
-                justBoundAt = os.clock()
-                self.Window._consumedInput = input
-                apply(kind, Library._heldModifiers(), false)
-            end
-            return
-        end
-        if self_.Listening and Library._isBindableMouse(kind) then
-            -- button 2 or 3 becomes the bind
-            self.Window._consumedInput = input
-            apply(kind, Library._heldModifiers(), false)
-            return
-        end
-        if kind == Enum.UserInputType.Keyboard and self_.Listening then
-            if Library._isModifierKey(input.KeyCode) then
-                pendingModifier = input.KeyCode
-                return
-            end
-            pendingModifier = nil
-            if input.KeyCode == Enum.KeyCode.Escape then
-                self_.Listening = false
-                render()
-                return
-            end
-            self.Window._consumedInput = input
-            if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
-                apply(nil, {}, false)
-            else
-                apply(input.KeyCode, Library._heldModifiers(), false)
-            end
+        -- while the chip waits for a key, its own connection handles the presses
+        if self_.Listening then
             return
         end
         -- gameProcessed is not checked: a game that sinks a key would otherwise stop every keybind; a focused text box
@@ -4602,8 +4635,9 @@ function Tab:Keybind(opts)
         if Library._typing() then
             return
         end
+        local kind = input.UserInputType
         if Library._isBindableMouse(kind) then
-            -- a press on the bind's own chip is an edit of the bind, not a press of it
+            -- a press on the bind's own chip edits the bind, not fire it
             local onChip = pointInside(Vector2.new(input.Position.X, input.Position.Y), chip)
             if self_.Value == kind and Library._modsMatch(self_.Mods) and not onChip then
                 triggerFor(kind)
@@ -4613,17 +4647,6 @@ function Tab:Keybind(opts)
         if kind == Enum.UserInputType.Keyboard and self_.Value ~= nil and Library._keyMatches(self_.Value, input.KeyCode)
             and Library._modsMatch(self_.Mods) then
             triggerFor(input.KeyCode)
-        end
-    end, self_)
-
-    -- A modifier pressed alone and released with no other key is the bind (Right Shift, say).
-    self.Window:_listen("Ended", function(input)
-        if pendingModifier ~= nil and input.KeyCode == pendingModifier then
-            local key = pendingModifier
-            pendingModifier = nil
-            if self_.Listening then
-                apply(key, {}, false)
-            end
         end
     end, self_)
 
@@ -4719,9 +4742,9 @@ function Tab:Keybind(opts)
         safeCall(opts.StateChanged, self_:GetState())
     end
     self_._onHide = function()
-        if self_.Listening then
-            self_.Listening = false
-            render()
+        -- only a chip that is really out of sight stops waiting; a popup or a folded group closing does not
+        if self_.Listening and not self_:_isShown() then
+            self_._cancelListening()
         end
     end
     -- SyncTo: a toggle whose value and this key's state follow each other
