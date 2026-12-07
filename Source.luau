@@ -769,6 +769,27 @@ local function tween(object, props, duration, style, direction, raw)
     end
     style = style or Enum.EasingStyle.Quart
     direction = direction or Enum.EasingDirection.Out
+    -- Back and Elastic overshoot past their target, and a colour overshoots channel by channel: a knob can flash
+    -- green for a moment on its way to a dark green. A colour takes a style that stays between its two values; the
+    -- rest (position, size) keeps the bounce.
+    if style.Name == "Back" or style.Name == "Elastic" then
+        local colours, others, hasColour = {}, {}, false
+        for key, value in pairs(props) do
+            if typeof(value) == "Color3" then
+                colours[key] = value
+                hasColour = true
+            else
+                others[key] = value
+            end
+        end
+        if hasColour then
+            local colourTween = tween(object, colours, duration, Enum.EasingStyle.Quart, direction, true)
+            if next(others) == nil then
+                return colourTween
+            end
+            return tween(object, others, duration, style, direction, true)
+        end
+    end
     local key = duration .. style.Name .. direction.Name
     local info = tweenInfoCache[key]
     if not info then
@@ -2537,7 +2558,6 @@ function Tab:Toggle(opts)
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -14, 0.5, 0),
         Size = TOUCH and UDim2.fromOffset(44, 24) or UDim2.fromOffset(36, 20),
-        BackgroundColor3 = Theme.Surface3,
         BorderSizePixel = 0,
         Parent = button,
     })
@@ -2548,7 +2568,6 @@ function Tab:Toggle(opts)
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.new(0, 3, 0.5, 0),
         Size = TOUCH and UDim2.fromOffset(18, 18) or UDim2.fromOffset(14, 14),
-        BackgroundColor3 = Theme.Muted,
         BorderSizePixel = 0,
         Parent = pill,
     })
@@ -2559,7 +2578,6 @@ function Tab:Toggle(opts)
         Size = UDim2.new(1, 24, 1, 24),
         BackgroundTransparency = 1,
         Image = Assets.Glow,
-        ImageColor3 = Theme.Accent,
         ImageTransparency = 1,
         ZIndex = 0,
         Parent = pill,
@@ -2567,16 +2585,54 @@ function Tab:Toggle(opts)
 
     local self_ = { Value = opts.Default == true }
 
+    -- A knob that flashes green for a frame after the switch turns on is put back to the colour of its state before it is
+    -- drawn. A green that the theme itself uses for the state is left alone. With Library.DebugKnobs on, the first one
+    -- prints where it was written.
+    local function isGreen(c)
+        return c.G > c.R + 0.2 and c.G > c.B + 0.2
+    end
+    local restoringKnob = false
+    knob:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+        if restoringKnob then
+            return
+        end
+        local c = knob.BackgroundColor3
+        local expected = self_.Value and Theme.AccentDark or Theme.Muted
+        if isGreen(c) and not isGreen(expected) then
+            if Library.DebugKnobs then
+                warn("[Tokai] a toggle knob turned green; written from:\n" .. debug.traceback())
+            end
+            restoringKnob = true
+            knob.BackgroundColor3 = expected
+            restoringKnob = false
+        end
+    end)
+
+    -- The switch's colours are set without binding the knob or the pill to theme tokens, as the Airflow UI does. Their
+    -- colour tweens are kept, so a theme change can stop a tween that is still heading to the old colour; the hook
+    -- below then draws the switch once in the new theme.
+    local pillTween, knobColourTween = nil, nil
+    local function stopColourTweens()
+        if pillTween ~= nil and pillTween.Cancel then
+            pillTween:Cancel()
+        end
+        if knobColourTween ~= nil and knobColourTween.Cancel then
+            knobColourTween:Cancel()
+        end
+        pillTween, knobColourTween = nil, nil
+    end
     local function render(animate)
         local on = self_.Value
         local duration = animate and 0.25 or 0
-        tween(pill, { BackgroundColor3 = on and Theme.Accent or Theme.Surface3 }, duration)
+        stopColourTweens()
+        pillTween = tween(pill, { BackgroundColor3 = on and Theme.Accent or Theme.Surface3 }, duration, nil, nil, true)
         tween(pillGlow, { ImageTransparency = on and 0.75 or 1 }, duration)
+        pillGlow.ImageColor3 = Theme.Accent
         local knobSize = TOUCH and 18 or 14
         tween(knob, {
             Position = on and UDim2.new(0, (TOUCH and 44 or 36) - 3 - knobSize, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
-            BackgroundColor3 = on and Theme.AccentDark or Theme.Muted,
-        }, duration, Enum.EasingStyle.Back)
+        }, duration, Enum.EasingStyle.Back, nil, true)
+        knobColourTween = tween(knob, { BackgroundColor3 = on and Theme.AccentDark or Theme.Muted }, duration, nil, nil, true)
         if animate then
             tween(knob, { Size = UDim2.fromOffset(knobSize + 4, knobSize - 2) }, 0.08)
             task.delay(0.08, function()
@@ -2584,6 +2640,11 @@ function Tab:Toggle(opts)
             end)
         end
     end
+    -- the knob is the owner: a theme hook only runs for an owner that is still in the interface
+    onTheme(knob, function()
+        stopColourTweens()
+        render(false)
+    end)
 
     local fromClick = false
     function self_:Set(value, silent)
@@ -4157,6 +4218,9 @@ end
 
 -- True while the bound key is physically down, the way Obsidian reads held keys: it asks the input service, so a
 -- release that no event reported is still seen.
+-- Set to true to print where a toggle knob was written green (a diagnostic; off by default).
+Library.DebugKnobs = false
+
 -- Mouse buttons a bind can use, by the names the old library uses (MB1, MB2) and by Roblox's names.
 Library._mouseByName = {
     MB1 = Enum.UserInputType.MouseButton1,
